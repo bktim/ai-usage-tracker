@@ -1,0 +1,16 @@
+[package]
+name = "ai-usage"
+version = "0.1.0"
+edition = "2021"
+description = "Show remaining AI usage limits for ChatGPT/Codex and GitHub Copilot"
+
+[dependencies]
+anyhow = "1"
+reqwest = { version = "0.12", features = ["blocking", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+
+[profile.release]
+strip = true
+lto = true
