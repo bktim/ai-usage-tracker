@@ -17,7 +17,7 @@ use objc2_foundation::{
     NSString,
 };
 
-use super::menu::{Card, CardRow, Look, Tone};
+use super::menu::{Card, CardRow, LiveItemUpdate, Look, Tone};
 use crate::providers::ProviderId;
 use crate::render::{severity, Severity};
 
@@ -60,6 +60,55 @@ pub fn apply(ns_menu: *mut std::ffi::c_void, items: &[Option<&Look>]) {
             }
         }
     }
+}
+
+/// Updates one existing item in an already-open `NSMenu` in place so macOS keeps showing it
+/// instead of dismissing it.
+pub fn update_item(ns_menu: *mut std::ffi::c_void, index: usize, update: &LiveItemUpdate<'_>) {
+    // SAFETY: the pointer comes from muda's `ContextMenu::ns_menu`, which owns a live NSMenu,
+    // and this runs on the main thread inside the event loop.
+    let Some(menu) = (unsafe { ns_menu.cast::<NSMenu>().as_ref() }) else {
+        return;
+    };
+    let Some(item) = menu.itemAtIndex(index as isize) else {
+        return;
+    };
+    let mtm = MainThreadMarker::new().expect("menus are styled on the main thread");
+    match update {
+        LiveItemUpdate::Hide => item.setHidden(true),
+        LiveItemUpdate::ShowSeparator => item.setHidden(false),
+        LiveItemUpdate::Card(card) => {
+            item.setHidden(false);
+            match item.view() {
+                Some(view) => update_card_view(&view, card, mtm),
+                None => item.setView(Some(&card_view(card, mtm))),
+            }
+        }
+        LiveItemUpdate::Text {
+            text,
+            enabled,
+            look,
+        } => {
+            item.setHidden(false);
+            item.setEnabled(*enabled);
+            item.setAttributedTitle(None);
+            item.setTitle(&NSString::from_str(text));
+            if let Some(look @ Look::Suffixed { .. }) = *look {
+                item.setAttributedTitle(Some(&attributed(look, text)));
+            }
+        }
+    }
+    menu.itemChanged(&item);
+}
+
+/// Tells AppKit to recalculate layout for an open menu after in-place item updates.
+pub fn finish_live_update(ns_menu: *mut std::ffi::c_void) {
+    // SAFETY: the pointer comes from muda's `ContextMenu::ns_menu`, which owns a live NSMenu,
+    // and this runs on the main thread inside the event loop.
+    let Some(menu) = (unsafe { ns_menu.cast::<NSMenu>().as_ref() }) else {
+        return;
+    };
+    menu.update();
 }
 
 /// The styled title for a text look; `plain` is the item's own title (used by `Look::Logo`,
@@ -107,9 +156,26 @@ pub fn card_height(card: &Card) -> f64 {
 pub fn card_view(card: &Card, mtm: MainThreadMarker) -> Retained<NSView> {
     let height = card_height(card);
     let view = NSView::initWithFrame(NSView::alloc(mtm), rect(0.0, 0.0, CARD_W, height));
-    if let Some(tip) = &card.tooltip {
-        view.setToolTip(Some(&NSString::from_str(tip)));
+    populate_card_view(&view, card, mtm);
+    view
+}
+
+/// Replaces the contents of an existing card view in place so an open menu repaints
+/// immediately without dismissing it.
+fn update_card_view(view: &NSView, card: &Card, mtm: MainThreadMarker) {
+    for sub in view.subviews().to_vec() {
+        sub.removeFromSuperview();
     }
+    view.setFrameSize(NSSize::new(CARD_W, card_height(card)));
+    populate_card_view(view, card, mtm);
+    view.layoutSubtreeIfNeeded();
+    view.setNeedsDisplay(true);
+}
+
+fn populate_card_view(view: &NSView, card: &Card, mtm: MainThreadMarker) {
+    let height = card_height(card);
+    let tooltip = card.tooltip.as_deref().map(NSString::from_str);
+    view.setToolTip(tooltip.as_deref());
     // AppKit's y axis points up; lay out top-down.
     let y = |top: f64, h: f64| height - top - h;
 
@@ -142,7 +208,6 @@ pub fn card_view(card: &Card, mtm: MainThreadMarker) -> Retained<NSView> {
     }
 
     let mut top = PAD_Y + HEADER_H;
-    let tooltip = card.tooltip.as_deref().map(NSString::from_str);
     if let Some((text, is_error)) = &card.status {
         let color = if *is_error {
             NSColor::systemRedColor()
@@ -186,7 +251,6 @@ pub fn card_view(card: &Card, mtm: MainThreadMarker) -> Retained<NSView> {
         view.addSubview(&line);
         top += LINE_H;
     }
-    view
 }
 
 fn tone_color(tone: Tone) -> Retained<NSColor> {
@@ -194,6 +258,15 @@ fn tone_color(tone: Tone) -> Retained<NSColor> {
         Tone::Secondary => NSColor::secondaryLabelColor(),
         Tone::Warn => NSColor::systemOrangeColor(),
         Tone::Alert => NSColor::systemRedColor(),
+    }
+}
+
+/// Visual severity of a card row (`Critical` renders in red).
+pub(crate) fn row_severity(r: &CardRow) -> Option<Severity> {
+    match (r.alert, r.used) {
+        (true, _) => Some(Severity::Critical),
+        (false, Some(u)) => Some(severity(u)),
+        (false, None) => None,
     }
 }
 
@@ -208,11 +281,7 @@ fn row_view(r: &CardRow, mtm: MainThreadMarker) -> Retained<NSView> {
     name.setFrame(rect(TEXT_X, text_y, LABEL_W, 16.0));
     row.addSubview(&name);
 
-    let tone = match (r.alert, r.used) {
-        (true, _) => Some(Severity::Critical),
-        (false, Some(u)) => Some(severity(u)),
-        (false, None) => None,
-    };
+    let tone = row_severity(r);
     let bar_color = tone.map_or_else(NSColor::labelColor, severity_color);
     // Green text is hard to read on a light menu; plain text says "fine" just as well.
     let value_color = match tone {

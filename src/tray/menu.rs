@@ -13,13 +13,16 @@ pub const ID_REFRESH: &str = "refresh";
 pub const ID_QUIT: &str = "quit";
 pub const ID_LOGIN: &str = "login";
 pub const ID_TOGGLE: &str = "toggle:";
+pub const ID_LOCKOUT: &str = "lockout";
 
+#[derive(Debug, Clone, PartialEq)]
 pub enum Entry {
     Item(Item),
     Separator,
     Submenu { text: String, children: Vec<Entry> },
 }
 
+#[derive(Debug, Clone, PartialEq)]
 pub struct Item {
     pub id: Option<String>,
     pub text: String,
@@ -118,6 +121,7 @@ pub fn entries(s: &State, now: DateTime<Local>) -> Vec<Entry> {
     };
     if let Some(l) = crate::lockout::lockout(s.reports) {
         out.push(Entry::Item(Item {
+            id: Some(ID_LOCKOUT.into()),
             enabled: false,
             look: Some(Look::Suffixed {
                 text: format!("⏳ {}", l.headline()),
@@ -208,6 +212,7 @@ pub fn entries(s: &State, now: DateTime<Local>) -> Vec<Entry> {
     });
     out.push(Entry::Item(if s.refreshing {
         Item {
+            id: Some(ID_REFRESH.into()),
             enabled: false,
             ..Item::new("Refreshing…")
         }
@@ -230,7 +235,129 @@ pub fn entries(s: &State, now: DateTime<Local>) -> Vec<Entry> {
     out
 }
 
+/// Identifies top-level menu items across refreshes so an open menu can be updated in place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    Lockout,
+    LockoutSeparator,
+    CardSeparator(ProviderId),
+    Card(ProviderId),
+    Refresh,
+    Other,
+}
+
+/// Assigns a stable [`Slot`] to each top-level entry in `entries`.
+pub fn slots(entries: &[Entry]) -> Vec<Slot> {
+    let mut out = Vec::with_capacity(entries.len());
+    for (i, entry) in entries.iter().enumerate() {
+        let slot = match entry {
+            Entry::Item(Item { id: Some(id), .. }) if id == ID_LOCKOUT => Slot::Lockout,
+            Entry::Item(Item { id: Some(id), .. }) if id == ID_REFRESH => Slot::Refresh,
+            Entry::Item(Item {
+                look: Some(Look::Card(card)),
+                ..
+            }) => Slot::Card(card.id),
+            Entry::Separator => {
+                if out.last() == Some(&Slot::Lockout) {
+                    Slot::LockoutSeparator
+                } else if let Some(Entry::Item(Item {
+                    look: Some(Look::Card(card)),
+                    ..
+                })) = entries.get(i + 1)
+                {
+                    Slot::CardSeparator(card.id)
+                } else {
+                    Slot::Other
+                }
+            }
+            _ => Slot::Other,
+        };
+        out.push(slot);
+    }
+    out
+}
+
+/// One in-place change to apply to an existing item in an open menu.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LiveItemUpdate<'a> {
+    Hide,
+    ShowSeparator,
+    Card(&'a Card),
+    Text {
+        text: &'a str,
+        enabled: bool,
+        look: Option<&'a Look>,
+    },
+}
+
+/// Plans in-place updates for each item currently present in an open menu (`open_slots`) to
+/// reflect `new_entries` without replacing or dismissing the menu.
+pub fn plan_live_updates<'a>(
+    open_slots: &[Slot],
+    new_entries: &'a [Entry],
+) -> Vec<(usize, LiveItemUpdate<'a>)> {
+    let new_slots = slots(new_entries);
+    let mut updates = Vec::new();
+    for (idx, &slot) in open_slots.iter().enumerate() {
+        match slot {
+            Slot::Other => {}
+            Slot::Lockout => match new_slots.iter().position(|&s| s == Slot::Lockout) {
+                Some(new_idx) => {
+                    if let Entry::Item(item) = &new_entries[new_idx] {
+                        updates.push((
+                            idx,
+                            LiveItemUpdate::Text {
+                                text: &item.text,
+                                enabled: item.enabled,
+                                look: item.look.as_ref(),
+                            },
+                        ));
+                    }
+                }
+                None => updates.push((idx, LiveItemUpdate::Hide)),
+            },
+            Slot::LockoutSeparator | Slot::CardSeparator(_) => {
+                if new_slots.contains(&slot) {
+                    updates.push((idx, LiveItemUpdate::ShowSeparator));
+                } else {
+                    updates.push((idx, LiveItemUpdate::Hide));
+                }
+            }
+            Slot::Card(id) => match new_slots.iter().position(|&s| s == Slot::Card(id)) {
+                Some(new_idx) => {
+                    if let Entry::Item(Item {
+                        look: Some(Look::Card(card)),
+                        ..
+                    }) = &new_entries[new_idx]
+                    {
+                        updates.push((idx, LiveItemUpdate::Card(card)));
+                    }
+                }
+                None => updates.push((idx, LiveItemUpdate::Hide)),
+            },
+            Slot::Refresh => {
+                if let Some(Entry::Item(item)) = new_slots
+                    .iter()
+                    .position(|&s| s == Slot::Refresh)
+                    .map(|i| &new_entries[i])
+                {
+                    updates.push((
+                        idx,
+                        LiveItemUpdate::Text {
+                            text: &item.text,
+                            enabled: item.enabled,
+                            look: item.look.as_ref(),
+                        },
+                    ));
+                }
+            }
+        }
+    }
+    updates
+}
+
 /// How one menu item looks beyond its plain title.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Look {
     /// A provider card: header plus one row per limit, drawn as a native view.
     Card(Card),
@@ -240,6 +367,7 @@ pub enum Look {
     Suffixed { text: String, suffix: String },
 }
 
+#[derive(Debug, Clone, PartialEq)]
 pub struct Card {
     pub id: ProviderId,
     pub name: &'static str,
@@ -259,6 +387,7 @@ pub enum Tone {
     Alert,
 }
 
+#[derive(Debug, Clone, PartialEq)]
 pub struct CardRow {
     pub label: String,
     /// "32%", "USD 4.20", "unlimited".
