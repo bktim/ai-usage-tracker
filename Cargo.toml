@@ -1,16 +1,43 @@
 [package]
 name = "ai-usage"
-version = "0.1.0"
+version = "0.4.0"
 edition = "2021"
-description = "Show remaining AI usage limits for ChatGPT/Codex and GitHub Copilot"
+rust-version = "1.92"
+description = "See how much of your AI subscription limits you have used: Claude, ChatGPT/Codex, Gemini CLI, Cursor, GitHub Copilot, Google Antigravity, Grok, OpenCode Go, OpenRouter and DeepSeek — in the terminal, a status bar or the macOS menu bar"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/bktim/ai-usage-tracker"
+readme = "README.md"
+keywords = ["claude", "codex", "gemini", "usage", "rate-limit"]
+categories = ["command-line-utilities"]
+exclude = ["docs/", ".github/", "scripts/"]
+
+[[bin]]
+name = "aiu"
+path = "src/main.rs"
 
 [dependencies]
-anyhow = "1"
-reqwest = { version = "0.12", features = ["blocking", "json"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
 dirs = "6"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-native-roots", "charset", "http2", "macos-system-configuration"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+toml = { version = "0.8", default-features = false, features = ["parse"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [profile.release]
 strip = true
 lto = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSMenu", "NSMenuItem", "NSImage", "NSFont", "NSFontDescriptor", "NSColor", "NSParagraphStyle", "NSText", "NSAttributedString", "NSTextAttachment", "NSAppearance", "NSBitmapImageRep", "NSImageRep", "NSGraphicsContext", "NSStringDrawing", "NSGraphics", "NSBezierPath", "NSView", "NSTextField", "NSControl", "NSCell", "NSBox", "NSImageView", "NSResponder", "NSAffineTransform", "NSAlert", "NSSecureTextField", "NSApplication", "NSWindow", "NSButton", "NSRunningApplication", "NSPanel"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSAttributedString", "NSData", "NSDictionary", "NSGeometry", "NSArray", "NSObject", "NSAffineTransform", "NSRunLoop", "NSObjCRuntime"] }
+security-framework = "3"
+tao = "0.38.0"
+tray-icon = "0.28.0"
