@@ -87,8 +87,73 @@ enum UserEvent {
 const WATCH_FOR: Duration = Duration::from_secs(15 * 60);
 const WATCH_EVERY: Duration = Duration::from_secs(3);
 
-struct App {
+struct LiveMenu {
+    menu: Menu,
+    slots: Vec<menu::Slot>,
+}
+
+/// Abstracts the tray icon and its menu so redraw logic (including live updates while the
+/// menu stays open) can be tested without a live AppKit session.
+trait TraySurface {
+    fn set_tray(&mut self, bars: &[Bar], title: Option<&str>, tooltip: &str);
+    fn menu_is_open(&self) -> bool;
+    fn replace_menu(&mut self, entries: &[Entry]);
+    fn update_open_menu(&mut self, entries: &[Entry]);
+}
+
+struct RealTray {
     tray: TrayIcon,
+    menu: Option<LiveMenu>,
+}
+
+impl TraySurface for RealTray {
+    fn set_tray(&mut self, bars: &[Bar], title: Option<&str>, tooltip: &str) {
+        let _ = self.tray.set_icon(Some(bars_icon(bars)));
+        self.tray.set_title(title);
+        let _ = self.tray.set_tooltip(Some(tooltip));
+    }
+
+    fn menu_is_open(&self) -> bool {
+        menu_is_open()
+    }
+
+    fn replace_menu(&mut self, entries: &[Entry]) {
+        let menu = Menu::new();
+        let mut styling = Vec::new();
+        let mut keep_alive = Vec::new();
+        let looks = append_all(
+            entries,
+            &mut |i| menu.append(i).is_ok(),
+            &mut styling,
+            &mut keep_alive,
+        );
+        styling.push((menu.ns_menu(), looks));
+        self.tray.set_menu(Some(Box::new(menu.clone())));
+        // Style after attaching: the NSMenu items now exist and stay put.
+        for (ns_menu, looks) in &styling {
+            style::apply(*ns_menu, looks);
+        }
+        self.menu = Some(LiveMenu {
+            menu,
+            slots: menu::slots(entries),
+        });
+    }
+
+    fn update_open_menu(&mut self, entries: &[Entry]) {
+        let Some(live) = &self.menu else {
+            return;
+        };
+        let updates = menu::plan_live_updates(&live.slots, entries);
+        let ns_menu = live.menu.ns_menu();
+        for (idx, update) in &updates {
+            style::update_item(ns_menu, *idx, update);
+        }
+        style::finish_live_update(ns_menu);
+    }
+}
+
+struct App {
+    surface: RealTray,
     enabled: Vec<ProviderId>,
     data: Data,
     /// Asks the fetcher to refresh now.
@@ -102,9 +167,9 @@ struct App {
     checking: Vec<ProviderId>,
     /// Sign-ins being waited for, each with a flag that stops its watcher.
     waiting: Vec<(ProviderId, Arc<AtomicBool>)>,
-    /// A new menu is waiting for the open one to close: replacing a menu while it is
-    /// shown makes macOS dismiss it under the pointer.
-    menu_pending: std::cell::Cell<bool>,
+    /// A clean menu rebuild is waiting for the open one to close: while open, existing
+    /// items update in place so macOS keeps showing the menu instead of dismissing it.
+    menu_pending: bool,
 }
 
 /// Whether a menu is open right now (macOS tracks open menus in this run-loop mode).
@@ -181,9 +246,10 @@ pub fn run(enabled: Vec<ProviderId>, timeout: Duration) -> ! {
     let app_proxy = event_loop.create_proxy();
     let mut app: Option<App> = None;
     let mut refresh_tx = Some(refresh_tx);
+    let mut next_tick = next_minute();
     event_loop.run(move |event, _, control_flow| {
         // Wake at the next minute so countdowns and "updated" stay current.
-        *control_flow = ControlFlow::WaitUntil(next_minute());
+        *control_flow = ControlFlow::WaitUntil(next_tick);
         match event {
             // The status item must be created once the app has finished launching.
             Event::NewEvents(StartCause::Init) => {
@@ -195,8 +261,8 @@ pub fn run(enabled: Vec<ProviderId>, timeout: Duration) -> ! {
                         log::error(format!("cannot create menu-bar icon: {e}"));
                         process::exit(1);
                     });
-                let a = App {
-                    tray,
+                let mut a = App {
+                    surface: RealTray { tray, menu: None },
                     enabled: enabled.clone(),
                     data: Data::from_last_run(&enabled),
                     refresh: refresh_tx.take().expect("init runs once"),
@@ -205,15 +271,19 @@ pub fn run(enabled: Vec<ProviderId>, timeout: Duration) -> ! {
                     proxy: app_proxy.clone(),
                     checking: Vec::new(),
                     waiting: Vec::new(),
-                    menu_pending: std::cell::Cell::new(false),
+                    menu_pending: false,
                 };
                 a.redraw();
                 app = Some(a);
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
-                if let Some(a) = &mut app {
-                    a.refresh_if_unlocked();
-                    a.redraw();
+                if Instant::now() >= next_tick {
+                    next_tick = next_minute();
+                    *control_flow = ControlFlow::WaitUntil(next_tick);
+                    if let Some(a) = &mut app {
+                        a.refresh_if_unlocked();
+                        a.redraw();
+                    }
                 }
             }
             Event::UserEvent(UserEvent::Reports(reports)) => {
@@ -281,12 +351,12 @@ pub fn run(enabled: Vec<ProviderId>, timeout: Duration) -> ! {
             }
             _ => {}
         }
-        // Check back shortly for the open menu to close, then put the new one in.
-        if let Some(a) = &app {
-            if a.menu_pending.get() {
+        // Check back shortly for the open menu to close, then install a clean rebuild.
+        if *control_flow != ControlFlow::Exit {
+            if let Some(a) = app.as_mut().filter(|a| a.menu_pending) {
                 if menu_is_open() {
-                    *control_flow =
-                        ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(250));
+                    let poll = Instant::now() + Duration::from_millis(250);
+                    *control_flow = ControlFlow::WaitUntil(poll.min(next_tick));
                 } else {
                     a.redraw();
                 }
@@ -684,83 +754,98 @@ impl App {
         });
     }
 
-    fn redraw(&self) {
-        let (reports, stale) = self.data.shown(&self.enabled);
-        let bars: Vec<Bar> = self
-            .enabled
-            .iter()
-            .filter_map(|id| match reports.iter().find(|r| r.id == *id) {
-                None => Some(Bar::NoData),
-                Some(r) => match &r.outcome {
-                    Ok(u) => Some(bar_for(u)),
-                    Err(FetchError::Failed(_)) => Some(Bar::Failed),
-                    Err(FetchError::NotConfigured(_)) => None,
-                },
-            })
-            .collect();
-        let _ = self.tray.set_icon(Some(bars_icon(&bars)));
-        // Hovering the icon says which bar is which: "Claude 42/23%  Codex 76/31%".
-        let line = crate::summary::line(&reports);
-        let tip = if line.is_empty() {
-            "AI usage".into()
-        } else {
-            line
-        };
-        // Everything used up: a quiet countdown beside the icon until the first comes back.
-        let now = chrono::Utc::now();
-        let lockout = crate::lockout::lockout(&reports);
-        let title = lockout
-            .and_then(|l| l.until)
-            .map(|t| crate::lockout::countdown(t, now));
-        self.tray.set_title(title.as_deref());
-        let tip = match &lockout {
-            Some(l) => format!("{}\n{tip}", crate::lockout::message(l, now)),
-            None => tip,
-        };
-        let _ = self.tray.set_tooltip(Some(tip));
-
-        if menu_is_open() {
-            self.menu_pending.set(true);
-            return;
-        }
-        self.menu_pending.set(false);
+    fn redraw(&mut self) {
         let waiting: Vec<ProviderId> = self.waiting.iter().map(|(p, _)| *p).collect();
-        let not_set_up: Vec<ProviderId> = self
-            .data
-            .latest
-            .iter()
-            .filter(|(_, o)| matches!(o, Err(FetchError::NotConfigured(_))))
-            .map(|(p, _)| *p)
-            .collect();
-        let state = State {
+        let view = ViewState {
             enabled: &self.enabled,
-            reports: &reports,
-            stale: &stale,
-            updated: self.data.updated,
-            last_refresh_failed: self.data.last_refresh_failed,
-            refreshing: self.data.refreshing,
+            data: &self.data,
             open_at_login: login::is_enabled(),
             checking: &self.checking,
             waiting: &waiting,
-            not_set_up: &not_set_up,
         };
-        let entries = menu::entries(&state, Local::now());
-        let menu = Menu::new();
-        let mut styling = Vec::new();
-        let mut keep_alive = Vec::new();
-        let looks = append_all(
-            &entries,
-            &mut |i| menu.append(i).is_ok(),
-            &mut styling,
-            &mut keep_alive,
+        redraw_surface(
+            &mut self.surface,
+            &view,
+            &mut self.menu_pending,
+            Local::now(),
         );
-        styling.push((menu.ns_menu(), looks));
-        self.tray.set_menu(Some(Box::new(menu)));
-        // Style after attaching: the NSMenu items now exist and stay put.
-        for (ns_menu, looks) in &styling {
-            style::apply(*ns_menu, looks);
-        }
     }
+}
+
+struct ViewState<'a> {
+    enabled: &'a [ProviderId],
+    data: &'a Data,
+    open_at_login: bool,
+    checking: &'a [ProviderId],
+    waiting: &'a [ProviderId],
+}
+
+fn redraw_surface(
+    surface: &mut impl TraySurface,
+    view: &ViewState<'_>,
+    menu_pending: &mut bool,
+    now: DateTime<Local>,
+) {
+    let (reports, stale) = view.data.shown(view.enabled);
+    let bars: Vec<Bar> = view
+        .enabled
+        .iter()
+        .filter_map(|id| match reports.iter().find(|r| r.id == *id) {
+            None => Some(Bar::NoData),
+            Some(r) => match &r.outcome {
+                Ok(u) => Some(bar_for(u)),
+                Err(FetchError::Failed(_)) => Some(Bar::Failed),
+                Err(FetchError::NotConfigured(_)) => None,
+            },
+        })
+        .collect();
+    // Hovering the icon says which bar is which: "Claude 42/23%  Codex 76/31%".
+    let line = crate::summary::line(&reports);
+    let tip = if line.is_empty() {
+        "AI usage".into()
+    } else {
+        line
+    };
+    // Everything used up: a quiet countdown beside the icon until the first comes back.
+    let utc = now.to_utc();
+    let lockout = crate::lockout::lockout(&reports);
+    let title = lockout
+        .and_then(|l| l.until)
+        .map(|t| crate::lockout::countdown(t, utc));
+    let tip = match &lockout {
+        Some(l) => format!("{}\n{tip}", crate::lockout::message(l, utc)),
+        None => tip,
+    };
+    surface.set_tray(&bars, title.as_deref(), &tip);
+
+    let not_set_up: Vec<ProviderId> = view
+        .data
+        .latest
+        .iter()
+        .filter(|(_, o)| matches!(o, Err(FetchError::NotConfigured(_))))
+        .map(|(p, _)| *p)
+        .collect();
+    let state = State {
+        enabled: view.enabled,
+        reports: &reports,
+        stale: &stale,
+        updated: view.data.updated,
+        last_refresh_failed: view.data.last_refresh_failed,
+        refreshing: view.data.refreshing,
+        open_at_login: view.open_at_login,
+        checking: view.checking,
+        waiting: view.waiting,
+        not_set_up: &not_set_up,
+    };
+    let entries = menu::entries(&state, now);
+
+    if surface.menu_is_open() {
+        surface.update_open_menu(&entries);
+        *menu_pending = true;
+        return;
+    }
+    *menu_pending = false;
+    surface.replace_menu(&entries);
 }
 
 /// Appends `entries` via `append`, returning each item's look in order. Submenus are built
@@ -947,5 +1032,289 @@ mod tests {
             start.elapsed() < TICK,
             "the request did not wait for the timer"
         );
+    }
+
+    #[derive(Debug, Clone)]
+    struct FakeMenuItem {
+        slot: menu::Slot,
+        entry: Entry,
+        hidden: bool,
+    }
+
+    #[derive(Default)]
+    struct FakeTray {
+        bars: Vec<Bar>,
+        title: Option<String>,
+        tooltip: String,
+        open: bool,
+        replace_count: usize,
+        items: Vec<FakeMenuItem>,
+    }
+
+    impl FakeTray {
+        fn card(&self, id: ProviderId) -> &menu::Card {
+            self.items
+                .iter()
+                .find_map(|item| match (&item.entry, item.hidden) {
+                    (
+                        Entry::Item(Item {
+                            look: Some(menu::Look::Card(card)),
+                            ..
+                        }),
+                        false,
+                    ) if card.id == id => Some(card),
+                    _ => None,
+                })
+                .expect("visible provider card")
+        }
+
+        fn item_in_slot(&self, slot: menu::Slot) -> Option<&FakeMenuItem> {
+            self.items.iter().find(|item| item.slot == slot)
+        }
+    }
+
+    impl TraySurface for FakeTray {
+        fn set_tray(&mut self, bars: &[Bar], title: Option<&str>, tooltip: &str) {
+            self.bars = bars.to_vec();
+            self.title = title.map(str::to_string);
+            self.tooltip = tooltip.to_string();
+        }
+
+        fn menu_is_open(&self) -> bool {
+            self.open
+        }
+
+        fn replace_menu(&mut self, entries: &[Entry]) {
+            self.replace_count += 1;
+            let slots = menu::slots(entries);
+            self.items = slots
+                .into_iter()
+                .zip(entries.iter().cloned())
+                .map(|(slot, entry)| FakeMenuItem {
+                    slot,
+                    entry,
+                    hidden: false,
+                })
+                .collect();
+        }
+
+        fn update_open_menu(&mut self, entries: &[Entry]) {
+            let open_slots: Vec<menu::Slot> = self.items.iter().map(|i| i.slot).collect();
+            for (idx, update) in menu::plan_live_updates(&open_slots, entries) {
+                let item = &mut self.items[idx];
+                match update {
+                    menu::LiveItemUpdate::Hide => item.hidden = true,
+                    menu::LiveItemUpdate::ShowSeparator => item.hidden = false,
+                    menu::LiveItemUpdate::Card(card) => {
+                        item.hidden = false;
+                        if let Entry::Item(entry) = &mut item.entry {
+                            entry.look = Some(menu::Look::Card(card.clone()));
+                        }
+                    }
+                    menu::LiveItemUpdate::Text {
+                        text,
+                        enabled,
+                        look,
+                    } => {
+                        item.hidden = false;
+                        if let Entry::Item(entry) = &mut item.entry {
+                            entry.text = text.to_string();
+                            entry.enabled = enabled;
+                            entry.look = look.cloned();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn report_with_reset(
+        id: ProviderId,
+        pct: f64,
+        resets_at: chrono::DateTime<chrono::Utc>,
+    ) -> Report {
+        Report {
+            id,
+            outcome: Ok(Usage {
+                meters: vec![Meter::percent("5-hour", pct, None, Some(resets_at))],
+                ..Default::default()
+            }),
+        }
+    }
+
+    #[test]
+    fn open_gui_refreshes_from_100_percent_red_to_0_percent_in_place() {
+        let enabled = [ProviderId::Claude];
+        let t0 = Local::now();
+        let reset_at = t0.to_utc() + chrono::Duration::minutes(5);
+
+        let mut data = Data::default();
+        data.absorb(
+            vec![report_with_reset(ProviderId::Claude, 100.0, reset_at)],
+            t0,
+        );
+
+        let mut surface = FakeTray::default();
+        let mut menu_pending = false;
+        let draw =
+            |surface: &mut FakeTray, data: &Data, menu_pending: &mut bool, now: DateTime<Local>| {
+                let view = ViewState {
+                    enabled: &enabled,
+                    data,
+                    open_at_login: false,
+                    checking: &[],
+                    waiting: &[],
+                };
+                redraw_surface(surface, &view, menu_pending, now);
+            };
+
+        // Initial render while closed: 100% red and lockout banner shown.
+        draw(&mut surface, &data, &mut menu_pending, t0);
+        assert_eq!(surface.replace_count, 1);
+        assert_eq!(surface.bars, [Bar::Used(100.0)]);
+        assert!(surface.title.is_some());
+        assert!(surface.tooltip.contains("All limits reached"));
+        assert!(!surface.item_in_slot(menu::Slot::Lockout).unwrap().hidden);
+        assert!(
+            !surface
+                .item_in_slot(menu::Slot::LockoutSeparator)
+                .unwrap()
+                .hidden
+        );
+        let row_before = &surface.card(ProviderId::Claude).rows[0];
+        assert_eq!(row_before.value, "100%");
+        assert_eq!(
+            style::row_severity(row_before),
+            Some(crate::render::Severity::Critical)
+        );
+        assert_eq!(row_before.time[0].1, menu::Tone::Alert);
+
+        // User opens the GUI and leaves it open across a refresh and limit reset.
+        surface.open = true;
+        data.refreshing = true;
+        draw(&mut surface, &data, &mut menu_pending, t0);
+        assert_eq!(surface.replace_count, 1);
+        assert!(matches!(
+            &surface.item_in_slot(menu::Slot::Refresh).unwrap().entry,
+            Entry::Item(Item {
+                text,
+                enabled: false,
+                look: None,
+                ..
+            }) if text == "Refreshing…"
+        ));
+
+        let t1 = t0 + chrono::TimeDelta::minutes(6);
+        let next_reset = t1.to_utc() + chrono::Duration::hours(5);
+        data.absorb(
+            vec![report_with_reset(ProviderId::Claude, 0.0, next_reset)],
+            t1,
+        );
+        draw(&mut surface, &data, &mut menu_pending, t1);
+
+        // Tray icon updates AND the open GUI updates in the same redraw without replacing it.
+        assert_eq!(surface.replace_count, 1);
+        assert_eq!(surface.bars, [Bar::Used(0.0)]);
+        assert_eq!(surface.title, None);
+        assert!(!surface.tooltip.contains("All limits reached"));
+        assert!(surface.item_in_slot(menu::Slot::Lockout).unwrap().hidden);
+        assert!(
+            surface
+                .item_in_slot(menu::Slot::LockoutSeparator)
+                .unwrap()
+                .hidden
+        );
+        assert!(matches!(
+            &surface.item_in_slot(menu::Slot::Refresh).unwrap().entry,
+            Entry::Item(Item {
+                text,
+                enabled: true,
+                look: Some(menu::Look::Suffixed { suffix, .. }),
+                ..
+            }) if text == "Refresh" && suffix.contains("updated")
+        ));
+
+        let row_after = &surface.card(ProviderId::Claude).rows[0];
+        assert_eq!(row_after.value, "0%");
+        assert_eq!(
+            style::row_severity(row_after),
+            Some(crate::render::Severity::Ok)
+        );
+        assert_eq!(row_after.bar.unwrap().0, 0.0);
+        assert_eq!(row_after.time[0].1, menu::Tone::Secondary);
+        assert!(row_after.tooltip.as_deref().unwrap().contains("0% used"));
+        assert!(menu_pending);
+
+        // Closing the GUI installs a clean rebuilt menu with no hidden lockout items.
+        surface.open = false;
+        draw(&mut surface, &data, &mut menu_pending, t1);
+        assert_eq!(surface.replace_count, 2);
+        assert!(!menu_pending);
+        assert!(surface.item_in_slot(menu::Slot::Lockout).is_none());
+        assert_eq!(surface.card(ProviderId::Claude).rows[0].value, "0%");
+    }
+
+    #[test]
+    fn open_gui_refreshes_one_reset_provider_among_multiple_without_reopening() {
+        let enabled = [ProviderId::Claude, ProviderId::Codex];
+        let t0 = Local::now();
+        let reset_at = t0.to_utc() + chrono::Duration::minutes(2);
+
+        let mut data = Data::default();
+        data.absorb(
+            vec![
+                report_with_reset(ProviderId::Claude, 100.0, reset_at),
+                report_with_reset(ProviderId::Codex, 25.0, reset_at),
+            ],
+            t0,
+        );
+
+        let mut surface = FakeTray::default();
+        let mut menu_pending = false;
+        let view = ViewState {
+            enabled: &enabled,
+            data: &data,
+            open_at_login: false,
+            checking: &[],
+            waiting: &[],
+        };
+        redraw_surface(&mut surface, &view, &mut menu_pending, t0);
+        assert_eq!(surface.replace_count, 1);
+        assert_eq!(surface.card(ProviderId::Claude).rows[0].value, "100%");
+        assert_eq!(
+            style::row_severity(&surface.card(ProviderId::Claude).rows[0]),
+            Some(crate::render::Severity::Critical)
+        );
+
+        // Leave open; Claude resets to 0% while Codex stays at 25%.
+        surface.open = true;
+        let t1 = t0 + chrono::TimeDelta::minutes(3);
+        let next_reset = t1.to_utc() + chrono::Duration::hours(5);
+        data.absorb(
+            vec![
+                report_with_reset(ProviderId::Claude, 0.0, next_reset),
+                report_with_reset(ProviderId::Codex, 25.0, next_reset),
+            ],
+            t1,
+        );
+        let view = ViewState {
+            enabled: &enabled,
+            data: &data,
+            open_at_login: false,
+            checking: &[],
+            waiting: &[],
+        };
+        redraw_surface(&mut surface, &view, &mut menu_pending, t1);
+
+        assert_eq!(surface.replace_count, 1);
+        assert_eq!(surface.bars, [Bar::Used(0.0), Bar::Used(25.0)]);
+        let claude_row = &surface.card(ProviderId::Claude).rows[0];
+        assert_eq!(claude_row.value, "0%");
+        assert_eq!(
+            style::row_severity(claude_row),
+            Some(crate::render::Severity::Ok)
+        );
+        assert_eq!(claude_row.time[0].1, menu::Tone::Secondary);
+        assert_eq!(surface.card(ProviderId::Codex).rows[0].value, "25%");
     }
 }
