@@ -163,11 +163,17 @@ fn renewal_inputs(
     id: Option<String>,
     secret: Option<String>,
 ) -> Result<(&str, String, String), FetchError> {
-    match (creds.refresh_token.as_deref(), id, secret) {
-        (Some(refresh), Some(id), Some(secret)) if !refresh.is_empty() => Ok((refresh, id, secret)),
-        _ => Err(FetchError::Failed(format!(
+    let refresh = creds.refresh_token.as_deref().filter(|r| !r.is_empty());
+    match (refresh, id, secret) {
+        (Some(refresh), Some(id), Some(secret)) => Ok((refresh, id, secret)),
+        // Client settings could renew this login; offer them.
+        (Some(_), _, _) => Err(FetchError::Failed(format!(
             "Gemini CLI login has expired — {REAUTH_HINT} (or set GEMINI_OAUTH_CLIENT_ID and \
              GEMINI_OAUTH_CLIENT_SECRET to renew it automatically)"
+        ))),
+        // Without a refresh token, no client configuration can help.
+        (None, _, _) => Err(FetchError::Failed(format!(
+            "Gemini CLI login has expired — {REAUTH_HINT}"
         ))),
     }
 }
@@ -339,6 +345,20 @@ mod tests {
         assert!(msg.contains(REAUTH_HINT), "{msg}");
         assert!(msg.contains("GEMINI_OAUTH_CLIENT_ID"), "{msg}");
         assert!(msg.contains("GEMINI_OAUTH_CLIENT_SECRET"), "{msg}");
+    }
+
+    #[test]
+    fn without_a_refresh_token_only_sign_in_is_suggested() {
+        let value = Some("test".to_string());
+        for raw in [r#"{}"#, r#"{"refresh_token":""}"#] {
+            let creds: Creds = serde_json::from_str(raw).unwrap();
+            let Err(FetchError::Failed(msg)) = renewal_inputs(&creds, value.clone(), value.clone())
+            else {
+                panic!("expected a failure for {raw}");
+            };
+            assert!(msg.contains(REAUTH_HINT), "{msg}");
+            assert!(!msg.contains("GEMINI_OAUTH_CLIENT"), "{msg}");
+        }
     }
 
     #[test]
