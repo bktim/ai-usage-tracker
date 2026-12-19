@@ -129,8 +129,8 @@ fn progress_bar(fraction: f64) -> String {
     };
     let reset = "\x1b[0m";
 
-    let filled_str: String = std::iter::repeat('█').take(filled).collect();
-    let empty_str: String = std::iter::repeat('░').take(empty).collect();
+    let filled_str = "█".repeat(filled);
+    let empty_str = "░".repeat(empty);
 
     format!("{color}{filled_str}{empty_str}{reset}")
 }
@@ -162,4 +162,57 @@ fn print_dim(msg: &str) {
 
 fn print_error(msg: &str) {
     println!("\x1b[31m{msg}\x1b[0m");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strip_ansi(s: &str) -> String {
+        let mut out = String::new();
+        let mut chars = s.chars();
+        while let Some(c) = chars.next() {
+            if c == '\x1b' {
+                for c in chars.by_ref() {
+                    if c == 'm' {
+                        break;
+                    }
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn progress_bar_has_fixed_width() {
+        for fraction in [0.0, 0.08, 0.5, 0.7, 1.0, 1.5, -0.2] {
+            let bar = strip_ansi(&progress_bar(fraction));
+            assert_eq!(bar.chars().count(), BAR_WIDTH, "fraction {fraction}");
+        }
+    }
+
+    #[test]
+    fn progress_bar_fills_proportionally() {
+        let bar = strip_ansi(&progress_bar(0.5));
+        assert_eq!(bar.chars().filter(|&c| c == '█').count(), BAR_WIDTH / 2);
+        assert_eq!(strip_ansi(&progress_bar(0.0)), "░".repeat(BAR_WIDTH));
+        assert_eq!(strip_ansi(&progress_bar(2.0)), "█".repeat(BAR_WIDTH));
+    }
+
+    #[test]
+    fn progress_bar_colour_reflects_usage() {
+        assert!(progress_bar(0.1).starts_with("\x1b[32m"));
+        assert!(progress_bar(0.7).starts_with("\x1b[33m"));
+        assert!(progress_bar(0.95).starts_with("\x1b[31m"));
+    }
+
+    #[test]
+    fn format_duration_picks_largest_units() {
+        assert_eq!(format_duration(0), "now");
+        assert_eq!(format_duration(34 * 60), "34m");
+        assert_eq!(format_duration(2 * 3600 + 5 * 60), "2h 5m");
+        assert_eq!(format_duration(86400 + 21 * 3600 + 59), "1d 21h");
+    }
 }
