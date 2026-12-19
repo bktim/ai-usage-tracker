@@ -82,13 +82,11 @@ fn read_token() -> Result<String, CodexError> {
         CodexError::NotConfigured("~/.codex/auth.json not found (run `codex login`)".into())
     })?;
 
-    let raw = fs::read_to_string(&path).map_err(|e| {
-        CodexError::NotConfigured(format!("cannot read {}: {}", path.display(), e))
-    })?;
+    let raw = fs::read_to_string(&path)
+        .map_err(|e| CodexError::NotConfigured(format!("cannot read {}: {}", path.display(), e)))?;
 
-    let auth: AuthFile = serde_json::from_str(&raw).map_err(|e| {
-        CodexError::Api(format!("cannot parse {}: {}", path.display(), e))
-    })?;
+    let auth: AuthFile = serde_json::from_str(&raw)
+        .map_err(|e| CodexError::Api(format!("cannot parse {}: {}", path.display(), e)))?;
 
     if auth.tokens.access_token.is_empty() {
         return Err(CodexError::NotConfigured(

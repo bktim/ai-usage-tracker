@@ -55,9 +55,7 @@ fn get_github_token() -> Result<String, CopilotError> {
         .args(["auth", "token"])
         .output()
         .map_err(|_| {
-            CopilotError::NotConfigured(
-                "`gh` CLI not found. Install it or set GITHUB_TOKEN".into(),
-            )
+            CopilotError::NotConfigured("`gh` CLI not found. Install it or set GITHUB_TOKEN".into())
         })?;
 
     if !output.status.success() {
@@ -138,15 +136,9 @@ fn parse_quota_snapshots(snapshots: &Option<serde_json::Value>) -> Vec<QuotaSnap
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
 
-        let entitlement = obj
-            .get("entitlement")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0);
+        let entitlement = obj.get("entitlement").and_then(|v| v.as_u64()).unwrap_or(0);
 
-        let remaining = obj
-            .get("remaining")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0);
+        let remaining = obj.get("remaining").and_then(|v| v.as_u64()).unwrap_or(0);
 
         let name = match key.as_str() {
             "premium_interactions" => "Premium Reqs".into(),
