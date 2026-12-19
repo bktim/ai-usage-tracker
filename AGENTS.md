@@ -1,22 +1,23 @@
-# AGENTS.md
+# Repository Guidelines
 
-Rust CLI (`ai-usage`) that shows remaining AI usage limits for ChatGPT/Codex and GitHub Copilot.
+## Stack
 
-## System packages (Linux)
-
-`reqwest` uses native TLS, so building on Linux needs OpenSSL headers and `pkg-config`:
-
-```sh
-sudo apt-get install -y pkg-config libssl-dev
-```
+- Rust CLI (`aiu`) with 10 AI usage providers and a macOS menu-bar app (`src/tray/`, compiled on `target_os = "macos"`).
+- Minimum Supported Rust Version (MSRV): 1.92 (checked in CI on `macos-latest`).
+- Public repository: never commit personal usage data, tokens, or credentials.
 
 ## Commands
 
+Run all checks before opening a PR (matches `.github/workflows/ci.yml`):
+
 ```sh
-cargo build                                   # build
-cargo fmt --check                             # format check
-cargo clippy --all-targets -- -D warnings     # lint
-cargo test                                    # tests
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+python3 -I scripts/check-release-isolation.py --self-test
+python3 -I scripts/check-release-isolation.py
 ```
 
-CI (`.github/workflows/ci.yml`) runs fmt, clippy and tests on `ubuntu-latest` for pushes to `main` and all PRs.
+On constrained hosts (e.g. the agent server), pass `-j 2` to `cargo` commands.
+
+On macOS, `cargo test --locked` also compiles and runs the menu-bar tests in `src/tray/`. On Linux, `src/tray/` is gated behind `#[cfg(target_os = "macos")]` and verified in CI on `macos-latest`.

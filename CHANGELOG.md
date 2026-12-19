@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes. Versions follow [Semantic Versioning](https://semver.org).
+
+## 0.4.0 — unreleased
+
+### Security
+
+- Keychain items are read with the macOS Security framework instead of `/usr/bin/security`:
+  "Always Allow" now trusts aiu only, not every program that can run `security`. API keys
+  pasted into the menu-bar app are stored the same way (readable by aiu only); keys saved by
+  0.3 are replaced when saved again.
+- Error messages about unreadable login files no longer quote their contents (a JSON error
+  could repeat a value from the file in the menu, the cache and the log).
+- Dependencies updated past known advisories (rustls, rustls-webpki, serde_json, h2, url);
+  `cargo audit` runs in CI and before every release.
+- The cache directory is private to you (0700, files 0600), and login fingerprints in it are
+  keyed with a random local secret.
+- HTTPS only: a redirect to plain HTTP is refused.
+- Release workflow: least-privilege permissions, actions pinned to commits, build
+  attestations for every download.
+- The `browser-cookie` fallback for OpenCode Go is gone (it needed access to all of a
+  browser's cookies); use the Go API key, or set `OPENCODE_GO_AUTH_COOKIE` yourself.
+
+### Added
+
+- Gemini CLI, Cursor and OpenRouter; OpenCode Go through its documented API.
+- Menu-bar setup dialogs, `aiu --watch`, instant output from the last known numbers, a
+  countdown when every provider is used up.
+- `aiu --uninstall` removes everything aiu created.
+- Release archives and the app carry the license notices of all bundled crates.
+
+### Changed
+
+- The menu-bar app leaves a provider alone for 15 minutes after its login was rejected or
+  expired (until you sign in again), instead of retrying every minute.
+- A provider answer in an unknown format is an error, never a made-up 0 % or 100 %
+  (Antigravity, Grok, and any value that isn't a number).
+- Only one aiu process renews an expired Grok token at a time.
+- The app's executable is aiu itself (no shell-script launcher), ready for notarization.
+- Provider logos that macOS can't draw (older versions) are left out instead of crashing.
+
+## 0.3.0
+
+- Seven providers (Claude, ChatGPT/Codex, Grok, GitHub Copilot, Google Antigravity,
+  OpenCode Go, DeepSeek), the status-bar line (`--line`) and the macOS menu-bar app.
