@@ -58,3 +58,14 @@ jobs:
       - run: cargo install cargo-audit --locked
       # Fails on vulnerabilities; "unmaintained" and similar warnings are only shown.
       - run: cargo audit
+
+  release-isolation:
+    name: release signing isolation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # No Cargo invocation in the release may see Apple signing material.
+      - run: python3 -I scripts/check-release-isolation.py --self-test
+      - run: python3 -I scripts/check-release-isolation.py

@@ -485,7 +485,9 @@ optional sets of repository secrets turn on more:
 - **Developer ID signing and notarization** (no Gatekeeper prompt): `APPLE_CERTIFICATE_P12`
   (base64 of the exported certificate), `APPLE_CERTIFICATE_PASSWORD`,
   `APPLE_SIGNING_IDENTITY` (`Developer ID Application: …`), and an App Store Connect API key:
-  `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`.
+  `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`. Cargo builds the app in a job that
+  has no secrets. A separate job, which runs no Cargo, then signs and notarizes it with
+  [`scripts/sign-macos.sh`](scripts/sign-macos.sh).
 - **Homebrew:** `HOMEBREW_TAP_TOKEN`, a token that can push to `bktim/homebrew-tap`. The
   workflow renders [`packaging/homebrew`](packaging/homebrew) with the release's checksums
   and commits `Formula/aiu.rb` and `Casks/ai-usage.rb` to the tap.

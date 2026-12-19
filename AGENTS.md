@@ -14,6 +14,8 @@ Run all checks before opening a PR (matches `.github/workflows/ci.yml`):
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
+python3 -I scripts/check-release-isolation.py --self-test
+python3 -I scripts/check-release-isolation.py
 ```
 
 On constrained hosts (e.g. the agent server), pass `-j 2` to `cargo` commands.
