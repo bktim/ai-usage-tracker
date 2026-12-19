@@ -121,10 +121,8 @@ fn creds_from_keychain(raw: &str) -> Result<Creds, FetchError> {
 
 /// The stored access token while it is valid, else a fresh one from the refresh token.
 fn access_token(ctx: &Ctx, creds: &Creds) -> Result<String, FetchError> {
-    let now_ms = Utc::now().timestamp_millis() as f64;
-    let valid = creds.expiry_date.is_some_and(|t| t - 60_000.0 > now_ms);
-    if let (Some(t), true) = (&creds.access_token, valid) {
-        return Ok(t.clone());
+    if let Some(t) = stored_token(creds, Utc::now().timestamp_millis() as f64) {
+        return Ok(t.to_string());
     }
     let (refresh, id, secret) = renewal_inputs(
         creds,
@@ -151,6 +149,15 @@ fn access_token(ctx: &Ctx, creds: &Creds) -> Result<String, FetchError> {
     Ok(resp.access_token)
 }
 
+/// The stored access token if it stays valid for at least another minute. Needs no OAuth client.
+fn stored_token(creds: &Creds, now_ms: f64) -> Option<&str> {
+    let valid = creds.expiry_date.is_some_and(|t| t - 60_000.0 > now_ms);
+    creds
+        .access_token
+        .as_deref()
+        .filter(|t| valid && !t.is_empty())
+}
+
 fn renewal_inputs(
     creds: &Creds,
     id: Option<String>,
@@ -159,7 +166,8 @@ fn renewal_inputs(
     match (creds.refresh_token.as_deref(), id, secret) {
         (Some(refresh), Some(id), Some(secret)) if !refresh.is_empty() => Ok((refresh, id, secret)),
         _ => Err(FetchError::Failed(format!(
-            "Gemini CLI login has expired — {REAUTH_HINT}"
+            "Gemini CLI login has expired — {REAUTH_HINT} (or set GEMINI_OAUTH_CLIENT_ID and \
+             GEMINI_OAUTH_CLIENT_SECRET to renew it automatically)"
         ))),
     }
 }
@@ -308,6 +316,29 @@ mod tests {
         assert_eq!(o.project().as_deref(), Some("proj-2"));
         let none: LoadResponse = serde_json::from_str(r#"{}"#).unwrap();
         assert!(none.project().is_none());
+    }
+
+    #[test]
+    fn valid_login_needs_no_client_settings() {
+        let creds: Creds =
+            serde_json::from_str(r#"{"access_token":"a","expiry_date":2000000.0}"#).unwrap();
+        assert_eq!(stored_token(&creds, 1_000_000.0), Some("a"));
+        // Inside the one-minute safety margin, or past expiry, the token is not used.
+        assert_eq!(stored_token(&creds, 1_950_000.0), None);
+        assert_eq!(stored_token(&creds, 3_000_000.0), None);
+        let no_expiry: Creds = serde_json::from_str(r#"{"access_token":"a"}"#).unwrap();
+        assert_eq!(stored_token(&no_expiry, 0.0), None);
+    }
+
+    #[test]
+    fn expired_login_without_client_gives_actionable_guidance() {
+        let creds: Creds = serde_json::from_str(r#"{"refresh_token":"test"}"#).unwrap();
+        let Err(FetchError::Failed(msg)) = renewal_inputs(&creds, None, None) else {
+            panic!("expected a failure");
+        };
+        assert!(msg.contains(REAUTH_HINT), "{msg}");
+        assert!(msg.contains("GEMINI_OAUTH_CLIENT_ID"), "{msg}");
+        assert!(msg.contains("GEMINI_OAUTH_CLIENT_SECRET"), "{msg}");
     }
 
     #[test]
