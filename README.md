@@ -73,7 +73,8 @@ brew install --cask bktim/tap/ai-usage  # macOS: the menu-bar app, which include
 
 **Download:** each [release](https://github.com/bktim/ai-usage-tracker/releases/latest) has
 the menu-bar app (`AI-Usage-…-macos.zip`, macOS 11+, Apple silicon and Intel) and the `aiu`
-binary for macOS (universal) and Linux (x86_64, static — any distribution), with `SHA256SUMS`.
+binary for macOS (universal) and Linux (x86_64 and arm64, static — any distribution), with
+`SHA256SUMS`.
 
 **From source** (Rust 1.92 or newer):
 
