@@ -210,21 +210,11 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#v}"
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS
-          sha() { awk -v f="$1" '$2 == f { print $1 }' SHA256SUMS; }
-          render() {
-            sed -e "s/@VERSION@/$v/g" \
-                -e "s/@SHA_MACOS@/$(sha "aiu-v$v-macos-universal.tar.gz")/" \
-                -e "s/@SHA_LINUX@/$(sha "aiu-v$v-linux-x86_64.tar.gz")/" \
-                -e "s/@SHA_LINUX_ARM@/$(sha "aiu-v$v-linux-arm64.tar.gz")/" \
-                -e "s/@SHA_APP@/$(sha "AI-Usage-$v-macos.zip")/" "$1"
-          }
           git clone "https://x-access-token:${TAP_TOKEN}@github.com/bktim/homebrew-tap.git" tap
           mkdir -p tap/Formula tap/Casks
-          render packaging/homebrew/aiu.rb > tap/Formula/aiu.rb
-          render packaging/homebrew/ai-usage.rb > tap/Casks/ai-usage.rb
-          if grep -q '@SHA_' tap/Formula/aiu.rb tap/Casks/ai-usage.rb || grep -qE 'sha256 ""' tap/Formula/aiu.rb tap/Casks/ai-usage.rb; then
-            echo "::error::a checksum is missing"; exit 1
-          fi
+          # Fails if a checksum is missing from SHA256SUMS.
+          python3 -I scripts/render-homebrew.py "$v" SHA256SUMS packaging/homebrew/aiu.rb > tap/Formula/aiu.rb
+          python3 -I scripts/render-homebrew.py "$v" SHA256SUMS packaging/homebrew/ai-usage.rb > tap/Casks/ai-usage.rb
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
