@@ -128,31 +128,41 @@ jobs:
           name: release-macos-app
           path: dist/*.zip
 
+  # Static musl binaries, each built natively: x86_64 and arm64 (a free GitHub runner for
+  # public repositories).
   linux:
     needs: check
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
+    env:
+      TARGET: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-unknown-linux-musl
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          targets: x86_64-unknown-linux-musl
-      # Static musl binary: runs on any x86_64 Linux, whatever its glibc version.
+          targets: ${{ env.TARGET }}
+      # Static musl binary: runs on any Linux of that architecture, whatever its glibc version.
       - run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build --release --locked --target x86_64-unknown-linux-musl
+      - run: cargo build --release --locked --target "$TARGET"
       - run: |
           mkdir dist pkg
-          cp target/x86_64-unknown-linux-musl/release/aiu LICENSE-MIT LICENSE-APACHE pkg/
-          python3 -I scripts/third-party-licenses.py x86_64-unknown-linux-musl \
-            > pkg/THIRD-PARTY-LICENSES.txt
-          tar -C pkg -czf "dist/aiu-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" \
+          cp "target/$TARGET/release/aiu" LICENSE-MIT LICENSE-APACHE pkg/
+          python3 -I scripts/third-party-licenses.py "$TARGET" > pkg/THIRD-PARTY-LICENSES.txt
+          tar -C pkg -czf "dist/aiu-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}.tar.gz" \
             aiu LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-linux
+          name: release-linux-${{ matrix.arch }}
           path: dist/*
 
   publish:
@@ -200,20 +210,11 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#v}"
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS
-          sha() { awk -v f="$1" '$2 == f { print $1 }' SHA256SUMS; }
-          render() {
-            sed -e "s/@VERSION@/$v/g" \
-                -e "s/@SHA_MACOS@/$(sha "aiu-v$v-macos-universal.tar.gz")/" \
-                -e "s/@SHA_LINUX@/$(sha "aiu-v$v-linux-x86_64.tar.gz")/" \
-                -e "s/@SHA_APP@/$(sha "AI-Usage-$v-macos.zip")/" "$1"
-          }
           git clone "https://x-access-token:${TAP_TOKEN}@github.com/bktim/homebrew-tap.git" tap
           mkdir -p tap/Formula tap/Casks
-          render packaging/homebrew/aiu.rb > tap/Formula/aiu.rb
-          render packaging/homebrew/ai-usage.rb > tap/Casks/ai-usage.rb
-          if grep -q '@SHA_' tap/Formula/aiu.rb tap/Casks/ai-usage.rb || grep -qE 'sha256 ""' tap/Formula/aiu.rb tap/Casks/ai-usage.rb; then
-            echo "::error::a checksum is missing"; exit 1
-          fi
+          # Fails if a checksum is missing from SHA256SUMS.
+          python3 -I scripts/render-homebrew.py "$v" SHA256SUMS packaging/homebrew/aiu.rb > tap/Formula/aiu.rb
+          python3 -I scripts/render-homebrew.py "$v" SHA256SUMS packaging/homebrew/ai-usage.rb > tap/Casks/ai-usage.rb
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

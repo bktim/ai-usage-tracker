@@ -2,6 +2,13 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- A static Linux arm64 binary (`aiu-…-linux-arm64.tar.gz`) in every release, also through
+  Homebrew.
+
 ## 0.4.0 — unreleased
 
 ### Security

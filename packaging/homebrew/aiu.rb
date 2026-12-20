@@ -24,6 +24,10 @@ class Aiu < Formula
       url "https://github.com/bktim/ai-usage-tracker/releases/download/v@VERSION@/aiu-v@VERSION@-linux-x86_64.tar.gz"
       sha256 "@SHA_LINUX@"
     end
+    on_arm do
+      url "https://github.com/bktim/ai-usage-tracker/releases/download/v@VERSION@/aiu-v@VERSION@-linux-arm64.tar.gz"
+      sha256 "@SHA_LINUX_ARM@"
+    end
   end
 
   def install
