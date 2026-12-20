@@ -25,6 +25,8 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org).
 ### Added
 
 - Gemini CLI, Cursor and OpenRouter; OpenCode Go through its documented API.
+- Moonshot (Kimi): the prepaid API balance from its documented endpoint, via
+  `MOONSHOT_API_KEY` or a key pasted into the menu-bar app.
 - Menu-bar setup dialogs, `aiu --watch`, instant output from the last known numbers, a
   countdown when every provider is used up.
 - `aiu --uninstall` removes everything aiu created.
