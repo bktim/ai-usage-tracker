@@ -405,6 +405,7 @@ fn logo_svg(id: ProviderId) -> &'static str {
         ProviderId::Antigravity => include_str!("../../assets/logos/antigravity.svg"),
         ProviderId::Opencode => include_str!("../../assets/logos/opencode.svg"),
         ProviderId::Deepseek => include_str!("../../assets/logos/deepseek.svg"),
+        ProviderId::Moonshot => include_str!("../../assets/logos/moonshotai.svg"),
         ProviderId::Gemini => include_str!("../../assets/logos/googlegemini.svg"),
         ProviderId::Cursor => include_str!("../../assets/logos/cursor.svg"),
         ProviderId::Openrouter => include_str!("../../assets/logos/openrouter.svg"),

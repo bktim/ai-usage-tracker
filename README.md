@@ -7,8 +7,8 @@
 
 See how much of your AI subscription limits you have used — **Claude**, **ChatGPT / Codex**,
 **Gemini CLI**, **Cursor**, **GitHub Copilot**, **Google Antigravity**, **Grok**,
-**OpenCode Go**, **OpenRouter** and **DeepSeek** — in one place: the terminal, your status
-bar, or the macOS menu bar.
+**OpenCode Go**, **OpenRouter**, **DeepSeek** and **Moonshot (Kimi)** — in one place: the
+terminal, your status bar, or the macOS menu bar.
 
 <p align="center">
   <img src="docs/menu-dark.png" width="500" alt="Menu-bar app: one row per provider with 5-hour and weekly usage and time to reset">
@@ -54,9 +54,9 @@ under a minute old are shown without asking the providers again.
 
 > [!IMPORTANT]
 > aiu is an unofficial tool, not affiliated with Anthropic, OpenAI, Google, Anysphere
-> (Cursor), GitHub, xAI, OpenCode, OpenRouter or DeepSeek. Most providers have no public usage
+> (Cursor), GitHub, xAI, OpenCode, OpenRouter, DeepSeek or Moonshot AI. Most providers have no public usage
 > API, so aiu uses your subscription login the way their own apps do, against the same private
-> endpoints (only OpenCode Go, OpenRouter and DeepSeek have documented ones). That is outside
+> endpoints (only OpenCode Go, OpenRouter, DeepSeek and Moonshot have documented ones). That is outside
 > what those providers officially support: their terms may not allow it, and a provider could
 > in principle act on accounts that do it. aiu only *reads* usage, about as often as the
 > official apps do — but decide for yourself, per provider; you can turn any of them off
@@ -105,12 +105,12 @@ Hitting a limit is not a failure — it shows as a full red bar, and the exit st
 
 Provider names: `claude` (`anthropic`), `codex` (`chatgpt`, `openai`), `gemini`
 (`gemini-cli`), `cursor`, `copilot` (`github`, `gh`), `antigravity` (`google`, `agy`), `grok`
-(`xai`), `opencode`, `openrouter`, `deepseek`.
+(`xai`), `opencode`, `openrouter`, `deepseek`, `moonshot` (`kimi`).
 
 ## Menu-bar app (macOS)
 
 `aiu --tray` puts one small bar per provider in the menu bar, filled with that provider's
-most-used limit: green, orange from 70 %, red from 90 %. A prepaid balance (DeepSeek) shows a
+most-used limit: green, orange from 70 %, red from 90 %. A prepaid balance (DeepSeek, Moonshot) shows a
 small green bar while money is left and a full red one once it is used up; a provider that
 failed to load shows a dotted bar (⋮). Hover the icon for the numbers behind each bar.
 
@@ -132,8 +132,8 @@ was, and the app retries a minute later.
   that isn't checks it first and turns it on only once it works. If it isn't set up, a
   dialog walks you through it: **Sign In…** opens Terminal on the provider's own login
   command (`grok login`, `codex login`, …) and aiu adds the provider by itself as soon as
-  you're signed in; a missing CLI gets a link to its download page; DeepSeek takes an API
-  key, kept in your macOS Keychain. Click a ticked provider to hide it. The choice is saved
+  you're signed in; a missing CLI gets a link to its download page; DeepSeek and Moonshot take an
+  API key, kept in your macOS Keychain. Click a ticked provider to hide it. The choice is saved
   to the config file, so the CLI and `--line` follow it too.
 - **Open at Login** starts the app when you log in (a LaunchAgent in `~/Library/LaunchAgents`).
 - It refreshes every 5 minutes and soon after the Mac wakes, and also when you point at or
@@ -265,6 +265,7 @@ Meter `kind` is `percent`, `unlimited` or `balance` (`amount`, `currency`, `deta
 | OpenCode Go | `opencode auth login` (OpenCode Go key), or `OPENCODE_GO_API_KEY` | 5-hour, weekly and monthly limits |
 | OpenRouter | `OPENROUTER_API_KEY`, or the key pasted into the menu-bar app | Key spending limit and its reset, free-model requests, spend |
 | DeepSeek | `DEEPSEEK_API_KEY`, or the key pasted into the menu-bar app | Prepaid balance (DeepSeek has no usage-limit API) |
+| Moonshot (Kimi) | `MOONSHOT_API_KEY`, or the key pasted into the menu-bar app | Prepaid balance in USD, with the cash / voucher split (Moonshot has no usage-limit API) |
 
 Keys pasted into the menu-bar app are kept in your login Keychain (`aiu: … API key`),
 readable by aiu only.
@@ -367,6 +368,17 @@ spent, from OpenRouter's documented
 export DEEPSEEK_API_KEY="sk-..."   # from platform.deepseek.com/api_keys
 ```
 
+### Moonshot (Kimi)
+
+```bash
+export MOONSHOT_API_KEY="sk-..."   # from platform.kimi.ai/console/api-keys
+```
+
+Shows the available balance (cash plus vouchers, in USD) from Moonshot's documented
+[balance endpoint](https://platform.kimi.ai/docs/api/balance) on `api.moonshot.ai`. Only keys
+from platform.kimi.ai (formerly platform.moonshot.ai) work: keys from platform.kimi.com or
+the China platform, platform.moonshot.cn, belong to separate accounts and are turned down.
+
 ## How it works and privacy
 
 Each provider module reads that provider's existing login (a file, the macOS Keychain, an
@@ -389,7 +401,8 @@ over HTTPS. Nothing is sent anywhere else, and nothing is stored except:
 
 The helpers aiu runs (`gh`, `agy`, `grok`, `sqlite3`, and `security` for Keychain item dates)
 run with a timeout, and without the API keys aiu itself reads from the environment
-(`DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`, `OPENCODE_GO_*`, `GH_TOKEN`, `GITHUB_TOKEN`).
+(`DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `OPENROUTER_API_KEY`, `OPENCODE_GO_*`, `GH_TOKEN`,
+`GITHUB_TOKEN`).
 
 ### Keychain access
 
@@ -419,6 +432,7 @@ The only hosts aiu contacts, each only for the provider you have set up:
 | OpenCode Go | `opencode.ai` |
 | OpenRouter | `openrouter.ai` |
 | DeepSeek | `api.deepseek.com` |
+| Moonshot (Kimi) | `api.moonshot.ai` |
 
 **Rate.** A terminal run asks each provider once (and not at all if the last numbers are
 under a minute old); the menu-bar app refreshes every 5 minutes, when you open it (at most
@@ -439,7 +453,7 @@ What each provider's numbers come from, and whose login aiu uses for it:
 | Google Antigravity | the `agy` CLI's own `usage` command | none directly |
 | Grok | private endpoint of the Grok CLI | the Grok CLI's token (renewed by the Grok CLI) |
 | OpenCode Go | documented API (dashboard scraping only if you set it up) | your Go API key |
-| OpenRouter, DeepSeek | documented APIs | your API key |
+| OpenRouter, DeepSeek, Moonshot | documented APIs | your API key |
 
 - Private endpoints are undocumented and may change. When one does, aiu shows an error for
   that provider — never made-up numbers — and the rest keep working.
