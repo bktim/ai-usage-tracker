@@ -9,6 +9,7 @@ mod grok;
 pub mod moonshot;
 mod opencode;
 pub mod openrouter;
+pub mod siliconflow;
 
 use std::time::Duration;
 
@@ -51,10 +52,11 @@ pub enum ProviderId {
     Deepseek,
     #[value(alias = "kimi")]
     Moonshot,
+    Siliconflow,
 }
 
 impl ProviderId {
-    pub const ALL: [ProviderId; 11] = [
+    pub const ALL: [ProviderId; 12] = [
         ProviderId::Claude,
         ProviderId::Codex,
         ProviderId::Gemini,
@@ -66,6 +68,7 @@ impl ProviderId {
         ProviderId::Openrouter,
         ProviderId::Deepseek,
         ProviderId::Moonshot,
+        ProviderId::Siliconflow,
     ];
 
     pub fn display_name(self) -> &'static str {
@@ -78,6 +81,7 @@ impl ProviderId {
             ProviderId::Opencode => "OpenCode Go",
             ProviderId::Deepseek => "DeepSeek",
             ProviderId::Moonshot => "Moonshot (Kimi)",
+            ProviderId::Siliconflow => "SiliconFlow",
             ProviderId::Gemini => "Gemini CLI",
             ProviderId::Cursor => "Cursor",
             ProviderId::Openrouter => "OpenRouter",
@@ -95,6 +99,7 @@ impl ProviderId {
             ProviderId::Opencode => "OpenCode",
             ProviderId::Deepseek => "DeepSeek",
             ProviderId::Moonshot => "Moonshot",
+            ProviderId::Siliconflow => "SiliconFlow",
             ProviderId::Gemini => "Gemini",
             ProviderId::Cursor => "Cursor",
             ProviderId::Openrouter => "OpenRouter",
@@ -111,6 +116,7 @@ impl ProviderId {
             ProviderId::Opencode => "run `opencode auth login` and choose OpenCode Go",
             ProviderId::Deepseek => "set DEEPSEEK_API_KEY",
             ProviderId::Moonshot => "set MOONSHOT_API_KEY (from platform.kimi.ai)",
+            ProviderId::Siliconflow => "set SILICONFLOW_API_KEY (from cloud.siliconflow.com)",
             ProviderId::Gemini => "run `gemini` and sign in with Google",
             ProviderId::Cursor => "sign in to the Cursor app",
             ProviderId::Openrouter => "set OPENROUTER_API_KEY",
@@ -161,6 +167,11 @@ impl ProviderId {
                 env: moonshot::KEY_ENV,
                 keys_url: "https://platform.kimi.ai/console/api-keys",
                 keychain_service: moonshot::KEYCHAIN_SERVICE,
+            },
+            ProviderId::Siliconflow => Setup::ApiKey {
+                env: siliconflow::KEY_ENV,
+                keys_url: "https://cloud.siliconflow.com/account/ak",
+                keychain_service: siliconflow::KEYCHAIN_SERVICE,
             },
             ProviderId::Openrouter => Setup::ApiKey {
                 env: openrouter::KEY_ENV,
@@ -216,6 +227,7 @@ impl ProviderId {
             ProviderId::Openrouter => &[openrouter::KEY_ENV],
             ProviderId::Deepseek => &[deepseek::KEY_ENV],
             ProviderId::Moonshot => &[moonshot::KEY_ENV],
+            ProviderId::Siliconflow => &[siliconflow::KEY_ENV],
         }
     }
 
@@ -233,6 +245,7 @@ impl ProviderId {
             ProviderId::Openrouter => vec![Store::keychain(openrouter::KEYCHAIN_SERVICE, None)],
             ProviderId::Deepseek => vec![Store::keychain(deepseek::KEYCHAIN_SERVICE, None)],
             ProviderId::Moonshot => vec![Store::keychain(moonshot::KEYCHAIN_SERVICE, None)],
+            ProviderId::Siliconflow => vec![Store::keychain(siliconflow::KEYCHAIN_SERVICE, None)],
         }
     }
 
@@ -313,6 +326,7 @@ impl ProviderId {
             ProviderId::Opencode => opencode::fetch(ctx),
             ProviderId::Deepseek => deepseek::fetch(ctx),
             ProviderId::Moonshot => moonshot::fetch(ctx),
+            ProviderId::Siliconflow => siliconflow::fetch(ctx),
             ProviderId::Gemini => gemini::fetch(ctx),
             ProviderId::Cursor => cursor::fetch(ctx),
             ProviderId::Openrouter => openrouter::fetch(ctx),

@@ -39,6 +39,7 @@ pub fn run() -> bool {
             crate::providers::deepseek::KEYCHAIN_SERVICE,
             crate::providers::moonshot::KEYCHAIN_SERVICE,
             crate::providers::openrouter::KEYCHAIN_SERVICE,
+            crate::providers::siliconflow::KEYCHAIN_SERVICE,
         ] {
             step(format!("Keychain item \"{service}\""), remove_key(service));
         }
