@@ -6,6 +6,9 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org).
 
 ### Added
 
+- Mistral: the monthly API and Vibe budgets, and Vibe's weekly and 5-hour limits where the plan
+  has them, from its documented billing endpoint, via `MISTRAL_API_KEY` or a key pasted into the
+  menu-bar app.
 - SiliconFlow: the prepaid API balance (USD) from its documented user-info endpoint, via
   `SILICONFLOW_API_KEY` or a key pasted into the menu-bar app.
 - A static Linux arm64 binary (`aiu-…-linux-arm64.tar.gz`) in every release, also through
