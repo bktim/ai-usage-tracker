@@ -84,13 +84,17 @@ fn test_home_never_adopts_or_deletes_an_existing_directory() {
 /// Runs `aiu args` with nothing but an empty home and an empty PATH: no logins, no API keys
 /// and no helper programs (`gh`, `agy`, `sqlite3`), so no provider is configured.
 fn aiu(home: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_aiu"))
+    command(home, args).output().expect("aiu runs")
+}
+
+fn command(home: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_aiu"));
+    command
         .args(args)
         .env_clear()
         .env("HOME", home)
-        .env("PATH", home.join("bin"))
-        .output()
-        .expect("aiu runs")
+        .env("PATH", home.join("bin"));
+    command
 }
 
 fn stderr(out: &Output) -> String {
@@ -164,9 +168,32 @@ fn json_with_nothing_configured_is_valid_and_exits_1() {
 }
 
 #[test]
+fn mistral_shows_a_setup_hint_and_an_unreachable_host_exits_2() {
+    let home = Home::new();
+    let args = ["--all", "--provider", "mistral"];
+    let out = aiu(&home.0, &args);
+    assert_exit(&out, 1, &args);
+    assert!(stdout(&out).contains("MISTRAL_API_KEY"), "{}", stdout(&out));
+
+    // A proxy nobody listens on: the request fails without leaving this machine.
+    let args = ["--provider", "mistral"];
+    let out = command(&home.0, &args)
+        .env("MISTRAL_API_KEY", "test-key")
+        .env("HTTPS_PROXY", "http://127.0.0.1:1")
+        .output()
+        .expect("aiu runs");
+    assert_exit(&out, 2, &args);
+    assert!(
+        stdout(&out).contains("could not connect"),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
 fn every_provider_excluded_exits_1() {
     let home = Home::new();
-    let all = "claude,codex,grok,copilot,antigravity,opencode,deepseek,moonshot,siliconflow,gemini,cursor,openrouter";
+    let all = "claude,codex,grok,copilot,antigravity,opencode,deepseek,moonshot,siliconflow,mistral,gemini,cursor,openrouter";
     let args = ["--exclude", all];
     let out = aiu(&home.0, &args);
     assert_exit(&out, 1, &args);

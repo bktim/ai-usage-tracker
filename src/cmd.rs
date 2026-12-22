@@ -7,8 +7,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// Secrets providers read from the environment; helpers never need them.
-pub const SECRET_ENV: [&str; 9] = [
+pub const SECRET_ENV: [&str; 10] = [
     "DEEPSEEK_API_KEY",
+    "MISTRAL_API_KEY",
     "MOONSHOT_API_KEY",
     "OPENROUTER_API_KEY",
     "SILICONFLOW_API_KEY",
@@ -181,6 +182,7 @@ mod tests {
     fn every_provider_secret_is_stripped() {
         for var in [
             crate::providers::deepseek::KEY_ENV,
+            crate::providers::mistral::KEY_ENV,
             crate::providers::moonshot::KEY_ENV,
             crate::providers::openrouter::KEY_ENV,
             crate::providers::siliconflow::KEY_ENV,

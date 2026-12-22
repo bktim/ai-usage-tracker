@@ -2,7 +2,7 @@
 
 ## Stack
 
-- Rust CLI (`aiu`) with 12 AI usage providers and a macOS menu-bar app (`src/tray/`, compiled on `target_os = "macos"`).
+- Rust CLI (`aiu`) with 13 AI usage providers and a macOS menu-bar app (`src/tray/`, compiled on `target_os = "macos"`).
 - Minimum Supported Rust Version (MSRV): 1.92 (checked in CI on `macos-latest`).
 - Public repository: never commit personal usage data, tokens, or credentials.
 
