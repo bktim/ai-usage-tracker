@@ -95,7 +95,7 @@ aiu --all               # also list unconfigured providers with setup hints
 aiu --json              # machine-readable output
 aiu --watch             # keep the table on screen, updating (Ctrl-C quits)
 aiu --line              # one-line summary for status bars
-aiu --tray              # macOS menu-bar app
+aiu --tray              # macOS menu-bar app (macOS only, see Linux)
 aiu --uninstall         # remove everything aiu created (see Uninstall)
 aiu --color never       # auto (default) | always | never; auto honours NO_COLOR / CLICOLOR_FORCE
 aiu --timeout 5         # per-provider network timeout in seconds (default 10)
@@ -213,6 +213,32 @@ In [Claude Code](https://claude.com/claude-code)'s status line, in `~/.claude/se
 
 In tmux: `set -g status-right '#(aiu --line)'` with `set -g status-interval 60`.
 
+In [Waybar](https://github.com/Alexays/Waybar), a `custom/aiu` module with
+`"exec": "aiu --line", "interval": 60`; in i3blocks or Polybar, the same command with a
+60-second interval.
+
+## Linux
+
+The CLI works on Linux the same as on macOS: the table, `--all`, `--json`, `--watch`,
+`--line`, `--uninstall` and every provider. The release binaries are static (x86_64 and
+arm64), so they run on any distribution. What Linux doesn't have:
+
+- **No menu-bar app.** `aiu --tray` says it needs macOS and exits with status `2`. Use
+  `aiu --watch` in a terminal, or `aiu --line` in a status bar (see above).
+- **No Keychain.** Logins are read from the files the tools write (`~/.claude/.credentials.json`,
+  `~/.codex/auth.json`, `~/.gemini/oauth_creds.json`, …). API keys come only from their
+  environment variables (`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`,
+  `SILICONFLOW_API_KEY`): export them in your shell profile. `aiu --all` says so for each one
+  that is missing.
+- The cache lives in `~/.cache/aiu/` (or `$XDG_CACHE_HOME/aiu/`), the config in
+  `~/.config/aiu/config.toml` (or `$XDG_CONFIG_HOME/aiu/`).
+
+CI checks the CLI on Linux with no provider set up, as on a fresh machine: querying
+providers (`aiu`, `--all`, `--json`, `--provider`, `--timeout`) explains what to set up and
+exits with status `1`, `--line` exits `0`, `--tray` exits `2`, and nothing panics. The test
+suite covers these plus `--version`, `--help` and `--uninstall`; the shipped static binaries
+get a smaller smoke test. `--watch` runs until you quit it, so CI doesn't run it.
+
 ## Disabling providers
 
 To never query a provider you don't use, list it in `~/.config/aiu/config.toml`
@@ -270,7 +296,7 @@ Meter `kind` is `percent`, `unlimited` or `balance` (`amount`, `currency`, `deta
 | SiliconFlow | `SILICONFLOW_API_KEY`, or the key pasted into the menu-bar app | Prepaid balance in USD, with the topped-up / granted split (SiliconFlow has no usage-limit API) |
 
 Keys pasted into the menu-bar app are kept in your login Keychain (`aiu: … API key`),
-readable by aiu only.
+readable by aiu only. On Linux there is no Keychain: set the environment variable.
 
 ### Claude
 
@@ -475,7 +501,7 @@ What each provider's numbers come from, and whose login aiu uses for it:
 - Using a subscription login outside the provider's own apps may not be covered by its
   terms (see the note at the top). Turn off any provider you'd rather not query that way.
 - The menu-bar app is macOS-only (macOS 11 or later). The CLI and `--line` work on macOS
-  and Linux.
+  and Linux (see [Linux](#linux)).
 
 ## Uninstall
 

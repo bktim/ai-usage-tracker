@@ -88,6 +88,11 @@ struct Cli {
     #[arg(long, conflicts_with_all = ["json", "all"])]
     tray: bool,
 
+    /// Accepted elsewhere only to explain that the menu-bar app needs macOS.
+    #[cfg(not(target_os = "macos"))]
+    #[arg(long, hide = true)]
+    tray: bool,
+
     /// Keep the table on screen and up to date (refreshes every 2 minutes; Ctrl-C quits)
     #[arg(short, long, conflicts_with_all = ["json", "line"])]
     watch: bool,
@@ -149,6 +154,16 @@ pub static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 const EXIT_NOTHING_CONFIGURED: u8 = 1;
 const EXIT_PROVIDER_FAILED: u8 = 2;
+/// A feature this platform doesn't have; the same status clap gives for a usage error.
+#[cfg(not(target_os = "macos"))]
+const EXIT_UNSUPPORTED: u8 = 2;
+
+/// What `aiu --tray` says outside macOS: what is missing, and what to use instead.
+#[cfg(not(target_os = "macos"))]
+const TRAY_UNAVAILABLE: &str = "aiu: the menu-bar app (--tray) is only available on macOS.\n\n\
+On this system, use `aiu --watch` to keep the table on screen, or `aiu --line` for a\n\
+one-line summary in a status bar (Waybar, i3blocks, Polybar, tmux). See the README's\n\
+\"Status-bar line\" section.";
 
 fn main() -> ExitCode {
     let cli = Cli::parse_from(launch_args(std::env::args_os().collect()));
@@ -172,6 +187,12 @@ fn main() -> ExitCode {
         if let Err(e) = tray::shell_env::import() {
             tray::log::error(format!("using the launch environment: {e}"));
         }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    if cli.tray {
+        eprintln!("{TRAY_UNAVAILABLE}");
+        return ExitCode::from(EXIT_UNSUPPORTED);
     }
 
     let selected: Vec<ProviderId> = if cli.provider.is_empty() {
