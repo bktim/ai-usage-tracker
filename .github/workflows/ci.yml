@@ -72,6 +72,25 @@ jobs:
           file "$bin"
           file "$bin" | grep -Eq 'statically linked|static-pie linked'
           "$bin" --version
+      # The shipped binary on a fresh machine: no logins, keys or helpers. It must explain
+      # and exit 1 (nothing configured), and say that the menu-bar app needs macOS (exit 2).
+      - run: |
+          bin="$PWD/target/$TARGET/release/aiu"
+          home="$(mktemp -d)"
+          mkdir "$home/bin"
+          run() { env -i HOME="$home" PATH="$home/bin" "$bin" "$@"; }
+          for args in "" "--all" "--timeout 3" "--provider claude" "--json --all"; do
+            status=0
+            run $args > "$home/out" 2>&1 || status=$?
+            if [ "$status" -ne 1 ] || grep -q panicked "$home/out"; then
+              cat "$home/out"; echo "aiu $args: exit $status, want 1"; exit 1
+            fi
+          done
+          run --line
+          status=0
+          run --tray 2> "$home/err" || status=$?
+          cat "$home/err"
+          [ "$status" -eq 2 ] && grep -q "only available on macOS" "$home/err"
       - run: python3 -I scripts/third-party-licenses.py "$TARGET" > /dev/null
 
   msrv:

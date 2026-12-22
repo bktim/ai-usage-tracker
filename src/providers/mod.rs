@@ -469,7 +469,17 @@ fn api_key(env: &str, keychain_service: &str, timeout: Duration) -> Result<Strin
         Err(e) => return Err(FetchError::Failed(e)),
     }
     let _ = (keychain_service, timeout);
-    Err(FetchError::NotConfigured(format!("{env} not set")))
+    Err(FetchError::NotConfigured(api_key_missing(env)))
+}
+
+/// Why an API key provider is not set up. Outside macOS there is no Keychain (and no
+/// menu-bar app to paste a key into), so the environment variable is the only way.
+fn api_key_missing(env: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("{env} not set")
+    } else {
+        format!("{env} not set (no Keychain here: export it in your shell profile)")
+    }
 }
 
 /// Reads a credentials file: missing means "not configured", any other error is a failure.
@@ -579,6 +589,19 @@ fn title_case(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::in_seconds;
+
+    #[test]
+    fn a_missing_api_key_says_where_to_put_it() {
+        let msg = super::api_key_missing("DEEPSEEK_API_KEY");
+        assert!(msg.starts_with("DEEPSEEK_API_KEY not set"), "{msg}");
+        if cfg!(target_os = "macos") {
+            assert_eq!(msg, "DEEPSEEK_API_KEY not set");
+        } else {
+            // No Keychain and no menu-bar app to paste into: the variable is the only way.
+            assert!(msg.contains("no Keychain"), "{msg}");
+            assert!(msg.contains("shell profile"), "{msg}");
+        }
+    }
 
     /// Touches the login keychain (a throwaway item), so it only runs when asked for:
     /// `cargo test -- --ignored keychain_round_trip`.
