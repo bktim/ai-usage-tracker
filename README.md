@@ -233,8 +233,11 @@ arm64), so they run on any distribution. What Linux doesn't have:
 - The cache lives in `~/.cache/aiu/` (or `$XDG_CACHE_HOME/aiu/`), the config in
   `~/.config/aiu/config.toml` (or `$XDG_CONFIG_HOME/aiu/`).
 
-CI runs every command on Linux with no provider set up (fresh machine: exit status `1`, no
-panic) for both the regular and the static release builds.
+CI checks the CLI on Linux with no provider set up, as on a fresh machine: querying
+providers (`aiu`, `--all`, `--json`, `--provider`, `--timeout`) explains what to set up and
+exits with status `1`, `--line` exits `0`, `--tray` exits `2`, and nothing panics. The test
+suite covers these plus `--version`, `--help` and `--uninstall`; the shipped static binaries
+get a smaller smoke test. `--watch` runs until you quit it, so CI doesn't run it.
 
 ## Disabling providers
 

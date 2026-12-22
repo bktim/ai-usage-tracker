@@ -8,26 +8,77 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// A home directory of its own, removed when dropped.
+/// A private home directory this run created, removed when dropped.
 struct Home(PathBuf);
 
 impl Home {
     fn new() -> Home {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "aiu-cli-test-{}-{}",
-            std::process::id(),
+        Home::create_in(&std::env::temp_dir(), || {
             NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(dir.join("bin")).unwrap();
-        Home(dir)
+        })
     }
+
+    /// Creates a fresh directory in `parent`, never adopting one that already exists:
+    /// on a name collision it tries the next name, so `Drop` only deletes what this run made.
+    fn create_in(parent: &Path, mut next: impl FnMut() -> u32) -> Home {
+        for _ in 0..1000 {
+            let dir = parent.join(format!("aiu-cli-test-{}-{}", std::process::id(), next()));
+            match private_dir().create(&dir) {
+                Ok(()) => {
+                    let home = Home(dir);
+                    private_dir().create(home.0.join("bin")).unwrap();
+                    return home;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("can't create {}: {e}", dir.display()),
+            }
+        }
+        panic!("no free test home name in {}", parent.display());
+    }
+}
+
+/// Creates exactly one directory (no parents, fails if it exists), readable only by us.
+fn private_dir() -> std::fs::DirBuilder {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder
 }
 
 impl Drop for Home {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn test_home_never_adopts_or_deletes_an_existing_directory() {
+    let parent = Home::new();
+    let taken = parent
+        .0
+        .join(format!("aiu-cli-test-{}-0", std::process::id()));
+    std::fs::create_dir(&taken).unwrap();
+    std::fs::write(taken.join("keep"), "keep").unwrap();
+
+    let mut n = 0;
+    let home = Home::create_in(&parent.0, || {
+        n += 1;
+        n - 1
+    });
+    assert_ne!(home.0, taken);
+    assert!(home.0.join("bin").is_dir());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&home.0).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+    let created = home.0.clone();
+    drop(home);
+
+    assert!(!created.exists());
+    assert_eq!(std::fs::read_to_string(taken.join("keep")).unwrap(), "keep");
 }
 
 /// Runs `aiu args` with nothing but an empty home and an empty PATH: no logins, no API keys
