@@ -6,6 +6,9 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org).
 
 ### Added
 
+- MiniMax: the pay-as-you-go balance from its documented Admin API, via
+  `MINIMAX_ADMIN_API_KEY` or a key pasted into the menu-bar app. It needs a MiniMax Admin Key
+  (invite-only beta); ordinary API keys can't read the balance.
 - SiliconFlow: the prepaid API balance (USD) from its documented user-info endpoint, via
   `SILICONFLOW_API_KEY` or a key pasted into the menu-bar app.
 - A static Linux arm64 binary (`aiu-…-linux-arm64.tar.gz`) in every release, also through

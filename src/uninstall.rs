@@ -37,6 +37,7 @@ pub fn run() -> bool {
         }
         for service in [
             crate::providers::deepseek::KEYCHAIN_SERVICE,
+            crate::providers::minimax::KEYCHAIN_SERVICE,
             crate::providers::moonshot::KEYCHAIN_SERVICE,
             crate::providers::openrouter::KEYCHAIN_SERVICE,
             crate::providers::siliconflow::KEYCHAIN_SERVICE,
