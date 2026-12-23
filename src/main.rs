@@ -4,6 +4,7 @@ mod http;
 mod live;
 mod lockout;
 mod model;
+mod out;
 mod pace;
 mod paths;
 mod providers;
@@ -260,13 +261,13 @@ fn main() -> ExitCode {
                 .is_ok_and(|age| age < summary::MAX_AGE)
             {
                 let reports = snapshot::fill_in_failures(reports, now, summary::STALE_MAX);
-                println!("{}", summary::line(&reports));
+                out::outln!("{}", summary::line(&reports));
                 return ExitCode::SUCCESS;
             }
         }
         // Always exit 0 with whatever we have: status bars hide output on failure.
         let args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--line").collect();
-        println!("{}", summary::cached_line(&selected, &args));
+        out::outln!("{}", summary::cached_line(&selected, &args));
         return ExitCode::SUCCESS;
     }
 
@@ -299,7 +300,7 @@ fn main() -> ExitCode {
         if cli.json {
             // Failures stay failures; their last good numbers come alongside.
             let last_good = snapshot::last_good(&reports, now, snapshot::LAST_GOOD_FOR);
-            println!(
+            out::outln!(
                 "{}",
                 render::json(&visible(&reports, show_unconfigured), &last_good)
             );
@@ -307,7 +308,7 @@ fn main() -> ExitCode {
             let shown = snapshot::fill_in_failures(reports.clone(), now, snapshot::LAST_GOOD_FOR);
             let shown = visible(&shown, show_unconfigured);
             if !shown.is_empty() {
-                print!("\n{}\n", render::text(&shown, style));
+                out::print(format_args!("\n{}\n", render::text(&shown, style)));
             }
         }
         (reports, any_failed)

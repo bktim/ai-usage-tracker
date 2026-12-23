@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use crate::out::outln;
+
 /// Removes aiu's files, Open at Login and the API keys pasted into the menu-bar app, and
 /// reports each step. Returns whether everything went.
 pub fn run() -> bool {
@@ -11,15 +13,15 @@ pub fn run() -> bool {
     let mut step = |what: String, result: std::io::Result<bool>| match result {
         Ok(true) => {
             removed += 1;
-            println!("  removed  {what}");
+            outln!("  removed  {what}");
         }
         Ok(false) => {}
         Err(e) => {
             ok = false;
-            println!("  FAILED   {what}: {e}");
+            outln!("  FAILED   {what}: {e}");
         }
     };
-    println!("Removing what aiu created:");
+    outln!("Removing what aiu created:");
 
     #[cfg(target_os = "macos")]
     {
@@ -65,9 +67,9 @@ pub fn run() -> bool {
     }
 
     if removed == 0 && ok {
-        println!("  nothing to remove");
+        outln!("  nothing to remove");
     }
-    println!(
+    outln!(
         "\nThe logins of Claude Code, Codex, gh and the other tools were not touched.\n\
          To remove aiu itself: `brew uninstall aiu` (or `brew uninstall --cask ai-usage`), \
          `cargo uninstall ai-usage`, or move \"AI Usage.app\" to the Trash."
