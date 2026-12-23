@@ -14,6 +14,15 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org).
 - A static Linux arm64 binary (`aiu-…-linux-arm64.tar.gz`) in every release, also through
   Homebrew.
 
+### Fixed
+
+- A damaged system CA bundle no longer crashes aiu; each configured provider says what is
+  wrong. Neither does an absurd expiry date in Grok's login file.
+- An unreadable or damaged OpenCode `auth.json`, or an unreadable Cursor database, is reported
+  as such instead of as "not configured".
+- A home directory like `/dev/null` (common for service accounts) counts as "nothing
+  configured" (exit status `1`), not as a failure of each provider.
+
 ## 0.4.0 — unreleased
 
 ### Security

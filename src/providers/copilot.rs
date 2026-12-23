@@ -55,7 +55,7 @@ pub fn fetch(ctx: &Ctx) -> Result<Usage, FetchError> {
 
 fn request(ctx: &Ctx, token: &str, auth_hint: &str) -> Result<UserResponse, FetchError> {
     let resp = http::send_mapped(
-        ctx.client
+        ctx.client()?
             .get(USER_URL)
             .bearer_auth(token)
             .header("Accept", "application/vnd.github+json"),

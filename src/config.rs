@@ -42,7 +42,7 @@ pub fn disabled_providers(warn: &mut impl FnMut(String)) -> Vec<ProviderId> {
                 ),
                 Err(e) => warn(format!("ignoring {}: {}", path.display(), e.message())),
             },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) if crate::paths::is_missing(&e) => {}
             Err(e) => warn(format!("cannot read {}: {e}", path.display())),
         }
     }

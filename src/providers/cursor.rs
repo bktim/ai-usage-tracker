@@ -44,13 +44,22 @@ pub(super) fn stores() -> Vec<super::Store> {
 }
 
 pub fn fetch(ctx: &Ctx) -> Result<Usage, FetchError> {
-    let db = state_db()
-        .filter(|p| p.exists())
-        .ok_or_else(|| FetchError::NotConfigured("the Cursor app is not signed in here".into()))?;
+    let not_signed_in = || FetchError::NotConfigured("the Cursor app is not signed in here".into());
+    let db = state_db().ok_or_else(not_signed_in)?;
+    match std::fs::metadata(&db) {
+        Ok(_) => {}
+        Err(e) if crate::paths::is_missing(&e) => return Err(not_signed_in()),
+        Err(e) => {
+            return Err(FetchError::Failed(format!(
+                "cannot read {}: {e}",
+                db.display()
+            )))
+        }
+    }
     let token = read_token(&db, ctx.timeout)?;
     let user = user_id(&token)?;
     let resp = http::send(
-        ctx.client
+        ctx.client()?
             .get(SUMMARY_URL)
             .header(
                 "Cookie",

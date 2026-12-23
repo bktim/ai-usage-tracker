@@ -68,8 +68,8 @@ struct Credits {
 }
 
 pub fn fetch(ctx: &Ctx) -> Result<Usage, FetchError> {
-    let client = &ctx.client;
     let tokens = read_tokens(ctx)?;
+    let client = ctx.client()?;
 
     let mut req = client
         .get(USAGE_URL)

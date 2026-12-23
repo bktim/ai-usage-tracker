@@ -27,7 +27,9 @@ const MAX_BODY: u64 = 8 * 1024 * 1024;
 
 pub const USER_AGENT: &str = concat!("aiu/", env!("CARGO_PKG_VERSION"));
 
-pub fn client(timeout: Duration) -> Client {
+/// `Err` (a message for the user) if TLS can't be set up, e.g. when the system's root
+/// certificates are damaged.
+pub fn client(timeout: Duration) -> Result<Client, String> {
     Client::builder()
         .timeout(timeout)
         .connect_timeout(timeout.min(Duration::from_secs(5)))
@@ -35,7 +37,13 @@ pub fn client(timeout: Duration) -> Client {
         // Every endpoint is HTTPS; never follow a redirect down to plain HTTP.
         .https_only(true)
         .build()
-        .expect("TLS backend unavailable")
+        .map_err(|e| {
+            let why =
+                std::error::Error::source(&e).map_or_else(|| e.to_string(), |s| s.to_string());
+            format!(
+                "cannot set up secure connections ({why}) — check this system's CA certificates"
+            )
+        })
 }
 
 /// Sends `req` and returns the response if it has a success status.

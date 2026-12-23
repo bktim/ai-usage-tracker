@@ -33,7 +33,7 @@ pub const KEYCHAIN_SERVICE: &str = "aiu: MiniMax Admin API key";
 pub fn fetch(ctx: &Ctx) -> Result<Usage, FetchError> {
     let key = api_key(KEY_ENV, KEYCHAIN_SERVICE, ctx.timeout)?;
     let resp = http::send_mapped(
-        ctx.client
+        ctx.client()?
             .get(BALANCE_URL)
             .bearer_auth(key)
             .header("Accept", "application/json"),

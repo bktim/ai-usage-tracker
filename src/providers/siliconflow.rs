@@ -42,8 +42,8 @@ pub const KEY_ENV: &str = "SILICONFLOW_API_KEY";
 pub const KEYCHAIN_SERVICE: &str = "aiu: SiliconFlow API key";
 
 pub fn fetch(ctx: &Ctx) -> Result<Usage, FetchError> {
-    let client = &ctx.client;
     let key = api_key(KEY_ENV, KEYCHAIN_SERVICE, ctx.timeout)?;
+    let client = ctx.client()?;
     let resp: UserInfoResponse = http::send_json(
         client
             .get(USER_INFO_URL)

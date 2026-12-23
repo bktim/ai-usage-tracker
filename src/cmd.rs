@@ -85,9 +85,12 @@ pub fn run_with_env(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    let mut child = cmd.spawn().map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => RunError::NotFound,
-        _ => RunError::Other(e.to_string()),
+    let mut child = cmd.spawn().map_err(|e| {
+        if crate::paths::is_missing(&e) {
+            RunError::NotFound
+        } else {
+            RunError::Other(e.to_string())
+        }
     })?;
 
     // Drain both pipes concurrently so a chatty helper cannot block on a full pipe.
