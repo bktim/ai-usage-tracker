@@ -134,7 +134,7 @@ fn access_token(ctx: &Ctx, creds: &Creds) -> Result<String, FetchError> {
         access_token: String,
     }
     let resp: Refreshed = http::read_json(http::send_mapped(
-        ctx.client.post(TOKEN_URL).form(&[
+        ctx.client()?.post(TOKEN_URL).form(&[
             ("client_id", id.as_str()),
             ("client_secret", secret.as_str()),
             ("refresh_token", refresh),
@@ -185,7 +185,7 @@ fn post<T: serde::de::DeserializeOwned>(
     body: &serde_json::Value,
 ) -> Result<T, FetchError> {
     http::send_json(
-        ctx.client
+        ctx.client()?
             .post(format!("{API}:{method}"))
             .bearer_auth(token)
             .json(body),

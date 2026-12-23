@@ -30,8 +30,8 @@ pub const KEY_ENV: &str = "DEEPSEEK_API_KEY";
 pub const KEYCHAIN_SERVICE: &str = "aiu: DeepSeek API key";
 
 pub fn fetch(ctx: &Ctx) -> Result<Usage, FetchError> {
-    let client = &ctx.client;
     let key = api_key(KEY_ENV, KEYCHAIN_SERVICE, ctx.timeout)?;
+    let client = ctx.client()?;
     let resp: BalanceResponse = http::send_json(
         client
             .get(BALANCE_URL)

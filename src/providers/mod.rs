@@ -352,7 +352,7 @@ impl ProviderId {
 }
 
 pub struct Ctx {
-    pub client: Client,
+    client: Result<Client, String>,
     /// Budget for each network request and credential helper.
     pub timeout: Duration,
 }
@@ -402,6 +402,14 @@ impl Ctx {
             client: crate::http::client(timeout),
             timeout,
         }
+    }
+
+    /// The HTTP client. Ask for it after reading the login, so a provider that isn't set up
+    /// says so even where no secure connection is possible.
+    fn client(&self) -> Result<&Client, FetchError> {
+        self.client
+            .as_ref()
+            .map_err(|e| FetchError::Failed(e.clone()))
     }
 }
 
@@ -501,12 +509,19 @@ fn api_key_missing(env: &str) -> String {
 
 /// Reads a credentials file: missing means "not configured", any other error is a failure.
 fn read_credentials_file(path: &std::path::Path) -> Result<String, FetchError> {
-    std::fs::read_to_string(path).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => {
-            FetchError::NotConfigured(format!("{} not found", path.display()))
-        }
-        _ => FetchError::Failed(format!("cannot read {}: {e}", path.display())),
-    })
+    read_if_exists(path)
+        .map_err(FetchError::Failed)?
+        .ok_or_else(|| FetchError::NotConfigured(format!("{} not found", path.display())))
+}
+
+/// Reads a text file: `Ok(None)` if there is none, `Err` (a message for the user) if it
+/// exists but could not be read.
+fn read_if_exists(path: &std::path::Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(raw) => Ok(Some(raw)),
+        Err(e) if crate::paths::is_missing(&e) => Ok(None),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
 }
 
 /// Reads a generic password from the login keychain. `Ok(None)` if there is no such item;

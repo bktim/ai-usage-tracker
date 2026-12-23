@@ -234,6 +234,14 @@ arm64), so they run on any distribution. What Linux doesn't have:
 - The cache lives in `~/.cache/aiu/` (or `$XDG_CACHE_HOME/aiu/`), the config in
   `~/.config/aiu/config.toml` (or `$XDG_CONFIG_HOME/aiu/`).
 
+On a headless machine or in a cron job, aiu never needs a config file, a login or a network
+to exit cleanly. The exit statuses are the same everywhere:
+
+- `1`: no provider is set up (also with a home directory that is empty or doesn't exist). The
+  message says how to set up each one.
+- `2`: a provider is set up but couldn't be read: no network, an unreadable or damaged login
+  file, or damaged CA certificates. The message says which, per provider.
+
 CI checks the CLI on Linux with no provider set up, as on a fresh machine: querying
 providers (`aiu`, `--all`, `--json`, `--provider`, `--timeout`) explains what to set up and
 exits with status `1`, `--line` exits `0`, `--tray` exits `2`, and nothing panics. The test

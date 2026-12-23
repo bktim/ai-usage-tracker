@@ -16,6 +16,13 @@ pub fn cache_dir() -> Option<PathBuf> {
     Some(dirs::cache_dir()?.join("aiu"))
 }
 
+/// Whether `e` means there is no such file. "Not a directory" does too: service accounts
+/// often have a home like `/dev/null`.
+pub fn is_missing(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    matches!(e.kind(), NotFound | NotADirectory)
+}
+
 /// Creates `dir` (and its parents) and restricts `dir` itself to the user.
 pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;

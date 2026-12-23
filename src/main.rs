@@ -319,7 +319,7 @@ fn main() -> ExitCode {
     if !any_configured && !show_unconfigured {
         eprintln!("No AI providers are configured. Set up at least one:\n");
         for id in &selected {
-            eprintln!("  {:<16} {}", id.display_name(), id.setup_hint());
+            eprintln!("  {:<18} {}", id.display_name(), id.setup_hint());
         }
         eprintln!("\nRun `aiu --all` for details.");
     }

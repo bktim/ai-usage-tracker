@@ -20,7 +20,7 @@ pub fn fetch(ctx: &Ctx) -> Result<Usage, FetchError> {
     struct Wrapper {
         data: KeyInfo,
     }
-    let w: Wrapper = http::send_json(ctx.client.get(URL).bearer_auth(key), REAUTH_HINT)?;
+    let w: Wrapper = http::send_json(ctx.client()?.get(URL).bearer_auth(key), REAUTH_HINT)?;
     Ok(build_usage(w.data, Utc::now()))
 }
 

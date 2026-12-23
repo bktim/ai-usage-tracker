@@ -127,7 +127,8 @@ pub fn fetch(ctx: &Ctx) -> Result<Usage, FetchError> {
 
 impl Login {
     fn expires_within(&self, margin: TimeDelta) -> bool {
-        self.expires_at.is_some_and(|t| t - margin <= Utc::now())
+        // Not `t - margin`: that overflows (panics) on an absurd date in the file.
+        self.expires_at.is_some_and(|t| t <= Utc::now() + margin)
     }
 }
 
@@ -203,8 +204,9 @@ fn renew_lock(timeout: Duration) -> Option<Option<std::fs::File>> {
 }
 
 fn query(ctx: &Ctx, login: &Login) -> Result<Usage, FetchError> {
+    let client = ctx.client()?;
     let get = |url| {
-        ctx.client
+        client
             .get(url)
             .bearer_auth(&login.key)
             .header("Accept", "application/json")

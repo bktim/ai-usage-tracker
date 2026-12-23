@@ -1,6 +1,5 @@
 //! Claude subscription limits (Pro / Max / Team), read with the OAuth login Claude Code stores.
 
-use std::fs;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
@@ -64,8 +63,8 @@ struct ExtraUsage {
 }
 
 pub fn fetch(ctx: &Ctx) -> Result<Usage, FetchError> {
-    let client = &ctx.client;
     let creds = load_credentials(ctx)?;
+    let client = ctx.client()?;
 
     if let Some(expires_ms) = creds.expires_at {
         if expires_ms <= Utc::now().timestamp_millis() {
@@ -176,11 +175,7 @@ impl Source {
         match self {
             #[cfg(target_os = "macos")]
             Source::Keychain(service) => super::keychain_password(service, None, _ctx.timeout),
-            Source::File(path) => match fs::read_to_string(path) {
-                Ok(raw) => Ok(Some(raw)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(e) => Err(format!("cannot read {}: {e}", path.display())),
-            },
+            Source::File(path) => super::read_if_exists(path),
         }
     }
 }

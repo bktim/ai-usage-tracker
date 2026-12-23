@@ -31,10 +31,15 @@ const USAGE_URLS: [&str; 2] = [
 ];
 
 pub fn fetch(ctx: &Ctx) -> Result<Usage, FetchError> {
-    if let Some(key) = api_key() {
-        return fetch_api(ctx, &key);
+    match api_key() {
+        Ok(Some(key)) => fetch_api(ctx, &key),
+        Ok(None) => fetch_dashboard(ctx),
+        // An unreadable key file only matters if the dashboard isn't set up instead.
+        Err(problem) => match fetch_dashboard(ctx) {
+            Err(FetchError::NotConfigured(_)) => Err(FetchError::Failed(problem)),
+            other => other,
+        },
     }
-    fetch_dashboard(ctx)
 }
 
 fn auth_path() -> Option<std::path::PathBuf> {
@@ -50,18 +55,25 @@ pub(super) fn stores() -> Vec<super::Store> {
 }
 
 /// `OPENCODE_GO_API_KEY`, else the "opencode-go" key in OpenCode's `auth.json`
-/// (`$XDG_DATA_HOME/opencode` or `~/.local/share/opencode`).
-fn api_key() -> Option<String> {
+/// (`$XDG_DATA_HOME/opencode` or `~/.local/share/opencode`). `Err` (a message for the user)
+/// if that file exists but can't be read.
+fn api_key() -> Result<Option<String>, String> {
     if let Some(k) = env_nonempty(KEY_ENV) {
-        return Some(k);
+        return Ok(Some(k));
     }
-    let raw = std::fs::read_to_string(auth_path()?).ok()?;
-    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    v["opencode-go"]["key"]
+    let Some(path) = auth_path() else {
+        return Ok(None);
+    };
+    let Some(raw) = super::read_if_exists(&path)? else {
+        return Ok(None);
+    };
+    let v: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|e| format!("cannot parse {}: {}", path.display(), http::json_error(&e)))?;
+    Ok(v["opencode-go"]["key"]
         .as_str()
         .map(str::trim)
         .filter(|k| !k.is_empty())
-        .map(String::from)
+        .map(String::from))
 }
 
 #[derive(serde::Deserialize)]
@@ -89,7 +101,7 @@ fn fetch_api(ctx: &Ctx, key: &str) -> Result<Usage, FetchError> {
     let mut last = None;
     for url in USAGE_URLS {
         let sent = http::send_mapped(
-            ctx.client
+            ctx.client()?
                 .get(url)
                 .bearer_auth(key)
                 .header("Accept", "application/json"),
@@ -161,7 +173,7 @@ fn fetch_dashboard(ctx: &Ctx) -> Result<Usage, FetchError> {
     let cookie = cookie.strip_prefix("auth=").unwrap_or(&cookie).to_string();
 
     let resp = http::send(
-        ctx.client
+        ctx.client()?
             .get(format!("https://opencode.ai/workspace/{workspace}/go"))
             .header("Cookie", format!("auth={cookie}"))
             .header("User-Agent", BROWSER_UA)
