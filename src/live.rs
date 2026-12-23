@@ -19,7 +19,8 @@ const FRESH: chrono::TimeDelta = chrono::TimeDelta::seconds(60);
 const WATCH_REFRESH: chrono::TimeDelta = chrono::TimeDelta::minutes(2);
 const WATCH_REDRAW: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// Keeps the table on screen and current until interrupted. Numbers the menu-bar app (or
+/// Keeps the table on screen and current until interrupted, or until it can't be written any
+/// more because the reader is gone or the disk is full. Numbers the menu-bar app (or
 /// any other run) fetched recently are used as they are, so watching adds no requests
 /// while the app runs.
 pub fn watch(
@@ -27,7 +28,7 @@ pub fn watch(
     timeout: std::time::Duration,
     color: bool,
     show_unconfigured: bool,
-) -> ! {
+) {
     let ctx = Ctx::new(timeout);
     // This run's own latest results, in case the shared cache can't be written.
     let mut own: Option<(Vec<Report>, DateTime<Utc>)> = None;
@@ -57,12 +58,14 @@ pub fn watch(
                     ago(now, checked),
                     ago(checked + WATCH_REFRESH, now)
                 );
-                full_screen(&frame(
+                if !full_screen(&frame(
                     &reports,
                     show_unconfigured,
                     style,
                     Some(&style_dim(style, &footer)),
-                ));
+                )) {
+                    return;
+                }
                 std::thread::sleep(WATCH_REDRAW);
             }
             latest => {
@@ -73,12 +76,14 @@ pub fn watch(
                     None => "  ⟳ loading…".into(),
                 };
                 let shown: Vec<Report> = latest.map(|(r, _)| r).unwrap_or_default();
-                full_screen(&frame(
+                if !full_screen(&frame(
                     &shown,
                     show_unconfigured,
                     style,
                     Some(&style_dim(style, &footer)),
-                ));
+                )) {
+                    return;
+                }
                 let reports = crate::fetch_all(selected, &ctx);
                 own = Some((reports, Utc::now()));
             }
@@ -87,10 +92,9 @@ pub fn watch(
 }
 
 /// Clears the screen and draws `text` from the top: survives resizes and tall tables.
-fn full_screen(text: &str) {
-    let mut stdout = std::io::stdout().lock();
-    let _ = write!(stdout, "\x1b[H\x1b[2J{text}");
-    let _ = stdout.flush();
+/// Returns whether there is any point in drawing again.
+fn full_screen(text: &str) -> bool {
+    crate::out::print(format_args!("\x1b[H\x1b[2J{text}"))
 }
 
 /// Shows the table and returns the final reports and whether any live query failed.

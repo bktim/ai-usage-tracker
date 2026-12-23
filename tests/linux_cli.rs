@@ -5,8 +5,9 @@
 #![cfg(not(target_os = "macos"))]
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 /// A private home directory this run created, removed when dropped.
 struct Home(PathBuf);
@@ -225,4 +226,101 @@ fn uninstall_with_nothing_to_remove_succeeds() {
         "{}",
         stdout(&out)
     );
+}
+
+/// `aiu args | true`, without the race: the reading end is closed before aiu starts.
+#[test]
+fn a_closed_stdout_pipe_ends_quietly_with_the_usual_status() {
+    let cases: [(&[&str], i32); 4] = [
+        (&["--all"], 1),
+        (&["--all", "--json"], 1),
+        (&["--line"], 0),
+        (&["--uninstall"], 0),
+    ];
+    for (args, code) in cases {
+        let home = Home::new();
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let out = Command::new(env!("CARGO_BIN_EXE_aiu"))
+            .args(args)
+            .env_clear()
+            .env("HOME", &home.0)
+            .env("PATH", home.0.join("bin"))
+            .stdout(writer)
+            .output()
+            .expect("aiu runs");
+        assert_exit(&out, code, args);
+        assert_eq!(stderr(&out), "", "aiu {args:?}");
+    }
+}
+
+/// A pipe nobody reads, as in `aiu | true` once `true` has ended.
+fn closed_pipe() -> Stdio {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    writer.into()
+}
+
+#[cfg(target_os = "linux")]
+fn full_disk() -> Stdio {
+    let full = std::fs::OpenOptions::new().write(true).open("/dev/full");
+    full.unwrap().into()
+}
+
+/// Runs `aiu args` in an empty home, failing the test if it is still running after a while.
+fn aiu_into(args: &[&str], stdout: Stdio, stderr: Stdio) -> Output {
+    let home = Home::new();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_aiu"))
+        .args(args)
+        .env_clear()
+        .env("HOME", &home.0)
+        .env("PATH", home.0.join("bin"))
+        .stdout(stdout)
+        .stderr(stderr)
+        .spawn()
+        .expect("aiu runs");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("aiu {args:?} didn't stop");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn a_closed_stderr_keeps_the_usual_status() {
+    for (args, code) in [(&[][..], 1), (&["--tray"], 2)] {
+        let out = aiu_into(args, closed_pipe(), closed_pipe());
+        assert_exit(&out, code, args);
+    }
+}
+
+#[test]
+fn watch_stops_when_its_reader_is_gone() {
+    let args = ["--watch"];
+    let out = aiu_into(&args, closed_pipe(), Stdio::piped());
+    assert_exit(&out, 0, &args);
+    assert_eq!(stderr(&out), "");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_disk_is_a_plain_error_with_exit_3() {
+    for args in [
+        &["--all"][..],
+        &["--all", "--json"],
+        &["--line"],
+        &["--watch"],
+        &["--uninstall"],
+    ] {
+        let out = aiu_into(args, full_disk(), Stdio::piped());
+        assert_exit(&out, 3, args);
+        let err = stderr(&out);
+        assert!(err.starts_with("aiu: can't write the output: "), "{err}");
+        assert_eq!(err.lines().count(), 1, "aiu {args:?}: {err}");
+    }
 }

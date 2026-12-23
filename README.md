@@ -101,8 +101,11 @@ aiu --color never       # auto (default) | always | never; auto honours NO_COLOR
 aiu --timeout 5         # per-provider network timeout in seconds (default 10)
 ```
 
-Exit status: `0` success, `1` no provider configured, `2` at least one configured provider failed.
+Exit status: `0` success, `1` no provider configured, `2` at least one configured provider failed,
+`3` the output couldn't be written (for example, the disk is full).
 Hitting a limit is not a failure — it shows as a full red bar, and the exit status stays `0`.
+If the reader closes the pipe early (`aiu --all | head -1`), aiu ends quietly with the same status
+as if all output had been read; `aiu --watch` stops at its next redraw, with status `0`.
 
 Provider names: `claude` (`anthropic`), `codex` (`chatgpt`, `openai`), `gemini`
 (`gemini-cli`), `cursor`, `copilot` (`github`, `gh`), `antigravity` (`google`, `agy`), `grok`
