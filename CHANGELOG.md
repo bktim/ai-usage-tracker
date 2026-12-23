@@ -17,7 +17,10 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org).
 ### Fixed
 
 - `aiu --all | head -1` ends quietly instead of panicking when the pipe is closed early; the
-  exit status is the usual one.
+  exit status is the usual one. The same goes for a closed stderr (`aiu 2>&1 | true`).
+- Output that can't be written, for example to a full disk, is a plain error with exit status
+  `3` instead of a panic.
+- `aiu --watch` stops when its reader is gone instead of refreshing forever.
 
 ## 0.4.0 — unreleased
 

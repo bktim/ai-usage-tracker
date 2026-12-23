@@ -1,12 +1,18 @@
-//! Writing to stdout without panicking when the reader is gone (`aiu --all | head -1`).
+//! Writing to stdout and stderr without panicking when the reader is gone
+//! (`aiu --all | head -1`) or the disk is full.
 //!
-//! `println!` panics on a closed pipe because Rust ignores `SIGPIPE`. It stays ignored:
-//! restoring it would also let sockets and helper processes kill aiu, menu-bar app included.
+//! `println!` and `eprintln!` panic on any write error, a closed pipe included because Rust
+//! ignores `SIGPIPE`. It stays ignored: restoring it would also let sockets and helper
+//! processes kill aiu, menu-bar app included.
 
 use std::fmt::Arguments;
 use std::io::{ErrorKind, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 
-/// `println!`, except that a closed pipe is a normal end of output.
+/// Whether writing to stdout failed for another reason than a closed pipe.
+static FAILED: AtomicBool = AtomicBool::new(false);
+
+/// `println!`, except that it never panics; see [`print`].
 macro_rules! outln {
     ($($arg:tt)*) => {
         $crate::out::print(format_args!("{}\n", format_args!($($arg)*)))
@@ -14,19 +20,38 @@ macro_rules! outln {
 }
 pub(crate) use outln;
 
-/// Prints to stdout. Like `print!`, panics on any error but a closed pipe.
-pub fn print(text: Arguments) {
-    if let Err(e) = write(&mut std::io::stdout().lock(), text) {
-        panic!("failed printing to stdout: {e}");
+/// `eprintln!`, except that errors are ignored: there is nowhere left to report them.
+macro_rules! errln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+pub(crate) use errln;
+
+/// Prints to stdout and returns whether the text was written. A closed pipe is a normal end
+/// of output. The first other error is reported on stderr and makes [`failed`] true; the
+/// caller carries on, so `--uninstall` finishes even if its report can't be written.
+pub fn print(text: Arguments) -> bool {
+    match write(&mut std::io::stdout().lock(), text) {
+        Ok(()) => true,
+        Err(e) => {
+            if e.kind() != ErrorKind::BrokenPipe && !FAILED.swap(true, Ordering::Relaxed) {
+                errln!("aiu: can't write the output: {e}");
+            }
+            false
+        }
     }
 }
 
-/// Writes and flushes `text`; nobody reading it any more is not an error.
+/// Whether some output was lost, other than by its reader closing the pipe.
+pub fn failed() -> bool {
+    FAILED.load(Ordering::Relaxed)
+}
+
 fn write(to: &mut impl Write, text: Arguments) -> std::io::Result<()> {
-    match to.write_fmt(text).and_then(|()| to.flush()) {
-        Err(e) if e.kind() == ErrorKind::BrokenPipe => Ok(()),
-        result => result,
-    }
+    to.write_fmt(text)?;
+    to.flush()
 }
 
 #[cfg(test)]
@@ -34,10 +59,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_closed_pipe_is_a_normal_end() {
+    fn a_closed_pipe_is_told_apart() {
         let (reader, mut writer) = std::io::pipe().unwrap();
         drop(reader);
-        assert!(write(&mut writer, format_args!("text")).is_ok());
+        let err = write(&mut writer, format_args!("text")).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::BrokenPipe);
     }
 
     #[test]

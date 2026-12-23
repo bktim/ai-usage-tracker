@@ -155,6 +155,8 @@ pub static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 const EXIT_NOTHING_CONFIGURED: u8 = 1;
 const EXIT_PROVIDER_FAILED: u8 = 2;
+/// The output couldn't be written, e.g. to a full disk; takes precedence over the others.
+const EXIT_OUTPUT_FAILED: u8 = 3;
 /// A feature this platform doesn't have; the same status clap gives for a usage error.
 #[cfg(not(target_os = "macos"))]
 const EXIT_UNSUPPORTED: u8 = 2;
@@ -167,6 +169,15 @@ one-line summary in a status bar (Waybar, i3blocks, Polybar, tmux). See the READ
 \"Status-bar line\" section.";
 
 fn main() -> ExitCode {
+    let status = run();
+    if out::failed() {
+        ExitCode::from(EXIT_OUTPUT_FAILED)
+    } else {
+        status
+    }
+}
+
+fn run() -> ExitCode {
     let cli = Cli::parse_from(launch_args(std::env::args_os().collect()));
 
     if cli.uninstall {
@@ -192,12 +203,12 @@ fn main() -> ExitCode {
 
     #[cfg(not(target_os = "macos"))]
     if cli.tray {
-        eprintln!("{TRAY_UNAVAILABLE}");
+        out::errln!("{TRAY_UNAVAILABLE}");
         return ExitCode::from(EXIT_UNSUPPORTED);
     }
 
     let selected: Vec<ProviderId> = if cli.provider.is_empty() {
-        let mut disabled = config::disabled_providers(&mut |w| eprintln!("aiu: warning: {w}"));
+        let mut disabled = config::disabled_providers(&mut |w| out::errln!("aiu: warning: {w}"));
         disabled.extend(&cli.exclude);
         ProviderId::ALL
             .into_iter()
@@ -220,7 +231,7 @@ fn main() -> ExitCode {
             return match tray::preview::setup_dialog(path, id, cli.dark) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
-                    eprintln!("aiu: {e}");
+                    out::errln!("aiu: {e}");
                     ExitCode::FAILURE
                 }
             };
@@ -234,7 +245,7 @@ fn main() -> ExitCode {
         return match tray::preview::render(path, &enabled, &reports, cli.dark) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
-                eprintln!("aiu: {e}");
+                out::errln!("aiu: {e}");
                 ExitCode::FAILURE
             }
         };
@@ -272,7 +283,7 @@ fn main() -> ExitCode {
     }
 
     if selected.is_empty() {
-        eprintln!("aiu: every provider is disabled or excluded — nothing to show.");
+        out::errln!("aiu: every provider is disabled or excluded — nothing to show.");
         return ExitCode::from(EXIT_NOTHING_CONFIGURED);
     }
 
@@ -285,6 +296,7 @@ fn main() -> ExitCode {
     };
     if cli.watch {
         live::watch(&selected, timeout, color, show_unconfigured);
+        return ExitCode::SUCCESS;
     }
 
     // In a terminal: draw the last known numbers at once, then update them in place as
@@ -318,11 +330,11 @@ fn main() -> ExitCode {
         .iter()
         .any(|r| !matches!(r.outcome, Err(FetchError::NotConfigured(_))));
     if !any_configured && !show_unconfigured {
-        eprintln!("No AI providers are configured. Set up at least one:\n");
+        out::errln!("No AI providers are configured. Set up at least one:\n");
         for id in &selected {
-            eprintln!("  {:<16} {}", id.display_name(), id.setup_hint());
+            out::errln!("  {:<16} {}", id.display_name(), id.setup_hint());
         }
-        eprintln!("\nRun `aiu --all` for details.");
+        out::errln!("\nRun `aiu --all` for details.");
     }
 
     if !any_configured {
