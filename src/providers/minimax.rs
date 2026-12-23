@@ -38,16 +38,22 @@ pub fn fetch(ctx: &Ctx) -> Result<Usage, FetchError> {
             .bearer_auth(key)
             .header("Accept", "application/json"),
         REAUTH_HINT,
-        server_error,
+        status_error,
     )?;
     build_usage(http::read_json(resp)?)
 }
 
-/// Rejected keys and rate limits already get a helpful message from [`http::send_mapped`].
-fn server_error(status: u16) -> Option<String> {
-    (status >= 500).then(|| {
-        format!("MiniMax could not report the balance (HTTP {status}) — try again in a few minutes")
-    })
+/// Every failure except rejected keys and rate limits, which already get a helpful message
+/// from [`http::send_mapped`].
+fn status_error(status: u16) -> Option<String> {
+    let next_step = match status {
+        401 | 403 | 429 => return None,
+        500.. => "try again in a few minutes",
+        _ => "check for an aiu update, and report it if it keeps happening",
+    };
+    Some(format!(
+        "MiniMax balance request failed (HTTP {status}) — {next_step}"
+    ))
 }
 
 fn build_usage(resp: BalanceResponse) -> Result<Usage, FetchError> {
@@ -170,11 +176,16 @@ mod tests {
     }
 
     #[test]
-    fn server_errors_say_what_to_do() {
-        let msg = server_error(500).unwrap();
-        assert!(msg.contains("HTTP 500") && msg.contains("try again"));
+    fn http_errors_say_what_to_do() {
+        for (status, next_step) in [(404, "aiu update"), (400, "aiu update"), (500, "try again")] {
+            let msg = status_error(status).unwrap();
+            assert!(msg.contains("balance request"), "{msg}");
+            assert!(msg.contains(&format!("HTTP {status}")), "{msg}");
+            assert!(msg.contains(next_step), "{msg}");
+        }
         // Left to the shared messages: rejected key, rate limit.
-        assert_eq!(server_error(401), None);
-        assert_eq!(server_error(429), None);
+        for status in [401, 403, 429] {
+            assert_eq!(status_error(status), None);
+        }
     }
 }
