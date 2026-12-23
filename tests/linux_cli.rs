@@ -166,7 +166,7 @@ fn json_with_nothing_configured_is_valid_and_exits_1() {
 #[test]
 fn every_provider_excluded_exits_1() {
     let home = Home::new();
-    let all = "claude,codex,grok,copilot,antigravity,opencode,deepseek,moonshot,siliconflow,gemini,cursor,openrouter";
+    let all = "claude,codex,grok,copilot,antigravity,opencode,deepseek,moonshot,siliconflow,minimax,gemini,cursor,openrouter";
     let args = ["--exclude", all];
     let out = aiu(&home.0, &args);
     assert_exit(&out, 1, &args);

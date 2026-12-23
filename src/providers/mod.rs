@@ -6,6 +6,7 @@ mod cursor;
 pub mod deepseek;
 mod gemini;
 mod grok;
+pub mod minimax;
 pub mod moonshot;
 mod opencode;
 pub mod openrouter;
@@ -53,10 +54,11 @@ pub enum ProviderId {
     #[value(alias = "kimi")]
     Moonshot,
     Siliconflow,
+    Minimax,
 }
 
 impl ProviderId {
-    pub const ALL: [ProviderId; 12] = [
+    pub const ALL: [ProviderId; 13] = [
         ProviderId::Claude,
         ProviderId::Codex,
         ProviderId::Gemini,
@@ -69,6 +71,7 @@ impl ProviderId {
         ProviderId::Deepseek,
         ProviderId::Moonshot,
         ProviderId::Siliconflow,
+        ProviderId::Minimax,
     ];
 
     pub fn display_name(self) -> &'static str {
@@ -82,6 +85,7 @@ impl ProviderId {
             ProviderId::Deepseek => "DeepSeek",
             ProviderId::Moonshot => "Moonshot (Kimi)",
             ProviderId::Siliconflow => "SiliconFlow",
+            ProviderId::Minimax => "MiniMax",
             ProviderId::Gemini => "Gemini CLI",
             ProviderId::Cursor => "Cursor",
             ProviderId::Openrouter => "OpenRouter",
@@ -100,6 +104,7 @@ impl ProviderId {
             ProviderId::Deepseek => "DeepSeek",
             ProviderId::Moonshot => "Moonshot",
             ProviderId::Siliconflow => "SiliconFlow",
+            ProviderId::Minimax => "MiniMax",
             ProviderId::Gemini => "Gemini",
             ProviderId::Cursor => "Cursor",
             ProviderId::Openrouter => "OpenRouter",
@@ -117,6 +122,9 @@ impl ProviderId {
             ProviderId::Deepseek => "set DEEPSEEK_API_KEY",
             ProviderId::Moonshot => "set MOONSHOT_API_KEY (from platform.kimi.ai)",
             ProviderId::Siliconflow => "set SILICONFLOW_API_KEY (from cloud.siliconflow.com)",
+            ProviderId::Minimax => {
+                "set MINIMAX_ADMIN_API_KEY (an Admin Key from platform.minimax.io)"
+            }
             ProviderId::Gemini => "run `gemini` and sign in with Google",
             ProviderId::Cursor => "sign in to the Cursor app",
             ProviderId::Openrouter => "set OPENROUTER_API_KEY",
@@ -173,6 +181,12 @@ impl ProviderId {
                 keys_url: "https://cloud.siliconflow.com/account/ak",
                 keychain_service: siliconflow::KEYCHAIN_SERVICE,
             },
+            // Admin Keys are invite-only for now; this page says how to get one.
+            ProviderId::Minimax => Setup::ApiKey {
+                env: minimax::KEY_ENV,
+                keys_url: "https://platform.minimax.io/docs/api-reference/admin/overview",
+                keychain_service: minimax::KEYCHAIN_SERVICE,
+            },
             ProviderId::Openrouter => Setup::ApiKey {
                 env: openrouter::KEY_ENV,
                 keys_url: "https://openrouter.ai/settings/keys",
@@ -228,6 +242,7 @@ impl ProviderId {
             ProviderId::Deepseek => &[deepseek::KEY_ENV],
             ProviderId::Moonshot => &[moonshot::KEY_ENV],
             ProviderId::Siliconflow => &[siliconflow::KEY_ENV],
+            ProviderId::Minimax => &[minimax::KEY_ENV],
         }
     }
 
@@ -246,6 +261,7 @@ impl ProviderId {
             ProviderId::Deepseek => vec![Store::keychain(deepseek::KEYCHAIN_SERVICE, None)],
             ProviderId::Moonshot => vec![Store::keychain(moonshot::KEYCHAIN_SERVICE, None)],
             ProviderId::Siliconflow => vec![Store::keychain(siliconflow::KEYCHAIN_SERVICE, None)],
+            ProviderId::Minimax => vec![Store::keychain(minimax::KEYCHAIN_SERVICE, None)],
         }
     }
 
@@ -327,6 +343,7 @@ impl ProviderId {
             ProviderId::Deepseek => deepseek::fetch(ctx),
             ProviderId::Moonshot => moonshot::fetch(ctx),
             ProviderId::Siliconflow => siliconflow::fetch(ctx),
+            ProviderId::Minimax => minimax::fetch(ctx),
             ProviderId::Gemini => gemini::fetch(ctx),
             ProviderId::Cursor => cursor::fetch(ctx),
             ProviderId::Openrouter => openrouter::fetch(ctx),
