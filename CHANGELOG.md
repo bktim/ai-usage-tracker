@@ -14,6 +14,11 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org).
 - A static Linux arm64 binary (`aiu-…-linux-arm64.tar.gz`) in every release, also through
   Homebrew.
 
+### Fixed
+
+- `aiu --all | head -1` ends quietly instead of panicking when the pipe is closed early; the
+  exit status is the usual one.
+
 ## 0.4.0 — unreleased
 
 ### Security

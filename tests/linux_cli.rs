@@ -226,3 +226,29 @@ fn uninstall_with_nothing_to_remove_succeeds() {
         stdout(&out)
     );
 }
+
+/// `aiu args | true`, without the race: the reading end is closed before aiu starts.
+#[test]
+fn a_closed_stdout_pipe_ends_quietly_with_the_usual_status() {
+    let cases: [(&[&str], i32); 4] = [
+        (&["--all"], 1),
+        (&["--all", "--json"], 1),
+        (&["--line"], 0),
+        (&["--uninstall"], 0),
+    ];
+    for (args, code) in cases {
+        let home = Home::new();
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let out = Command::new(env!("CARGO_BIN_EXE_aiu"))
+            .args(args)
+            .env_clear()
+            .env("HOME", &home.0)
+            .env("PATH", home.0.join("bin"))
+            .stdout(writer)
+            .output()
+            .expect("aiu runs");
+        assert_exit(&out, code, args);
+        assert_eq!(stderr(&out), "", "aiu {args:?}");
+    }
+}
